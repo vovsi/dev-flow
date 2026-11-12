@@ -386,6 +386,14 @@ task_checklist(id, task_id, checklist_id, is_done, UNIQUE(task_id, checklist_id)
   должна молча ломать основной режим работы. Уходит на фронт через
   `window.DEVFLOW_CONFIG.checklistStrictOrder` (`STRICT_ORDER` в `app.js`) — правило целиком
   фронтовое, ни один эндпоинт про него не знает.
+  `show_story_points` (`Config::checklistShowStoryPoints()`, дефолт
+  `Config::CHECKLIST_SHOW_STORY_POINTS_DEFAULT` = `true`): `0` — пункт `story_points` скрыт
+  безусловно (команда не ставит Story Points), выключается тем же «нулевым» значением, разбор у
+  обоих ключей общий — `Config::checklistFlag()`. В отличие от `strict_order` правило бэкендовое:
+  фильтр в SQL `ChecklistRepository::getStatusesForTask()` (условие скрытия `story_points` при
+  выключенном ключе — `1 = 1` вместо `t.story_points_set = 1`), отметки в `task_checklist`
+  остаются. Геттер **не бросает** при отсутствии `params.ini`, а отдаёт дефолт — его читает
+  репозиторий на каждом запросе чек-листа, а чек-лист работает и без конфига.
 - **`[templates]`** — специфичные для команды куски текстов, которые нельзя зашивать в код:
   `review_skip_migration_repos` (репозитории без миграций, перечисляются в промпте пункта
   `claude_review` как исключение; не задано — блок «Важное исключение» в промпт не попадает,
@@ -553,7 +561,8 @@ task_checklist(id, task_id, checklist_id, is_done, UNIQUE(task_id, checklist_id)
 - **Прогресс-бар** — процент `is_done` от общего числа пунктов данной задачи, пересчитывается
   при каждом изменении состояния.
 - **Пункт «Указать Story Points» показывается только если в задаче Jira Story Points
-  действительно не проставлен.** Флаг `tasks.story_points_set` обновляется при каждой
+  действительно не проставлен** (и не выключен целиком `[checklist].show_story_points = 0` —
+  тогда скрыт всегда, см. «Конфигурация»). Флаг `tasks.story_points_set` обновляется при каждой
   синхронизации (`JiraSyncService::sync()` → `JiraClient::fetchIssue()` читает кастомное поле
   Story Points, `Config::atlassianStoryPointsField()`), так же как заголовок/описание.
   Фильтрация — на уровне SQL в `ChecklistRepository::getStatusesForTask()`

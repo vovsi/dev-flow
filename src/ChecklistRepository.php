@@ -28,7 +28,8 @@ final class ChecklistRepository
     /**
      * Пункт скрывается из чек-листа задачи, если в самой задаче Jira Story Points уже
      * проставлен (tasks.story_points_set, обновляется при каждой синхронизации,
-     * см. JiraSyncService::sync) — тогда шаг не нужен, а не просто уже выполнен.
+     * см. JiraSyncService::sync) — тогда шаг не нужен, а не просто уже выполнен. Выключен
+     * [checklist].show_story_points — скрыт всегда (команда Story Points не ставит).
      */
     private const HIDE_IF_STORY_POINTS_ALREADY_SET_CODE = 'story_points';
 
@@ -139,11 +140,13 @@ final class ChecklistRepository
     {
         $params = ['task_id' => $taskId];
 
-        // Все условия читаются прямо из своей же строки tasks (t.*) — и per-task флаги режимов,
-        // и снятое из Jira состояние самой задачи, поэтому фильтр строится в самом запросе,
-        // без обращения к Config
+        // Все условия, кроме показа Story Points, читаются прямо из своей же строки tasks (t.*) —
+        // и per-task флаги режимов, и снятое из Jira состояние самой задачи. Story Points можно
+        // выключить целиком ([checklist].show_story_points) — тогда пункт скрыт безусловно.
+        $storyPointsHidden = Config::checklistShowStoryPoints() ? 't.story_points_set = 1' : '1 = 1';
+
         $conditions = ''
-            . $this->hiddenByFlagCondition('t.story_points_set = 1', [self::HIDE_IF_STORY_POINTS_ALREADY_SET_CODE], 'sp_set', $params)
+            . $this->hiddenByFlagCondition($storyPointsHidden, [self::HIDE_IF_STORY_POINTS_ALREADY_SET_CODE], 'sp_set', $params)
             . $this->hiddenByFlagCondition('t.in_doing_status = 1', [self::HIDE_IF_ALREADY_IN_DOING_STATUS_CODE], 'in_doing', $params)
             . $this->hiddenByFlagCondition('t.pull_request_transition_available = 0', [self::HIDE_IF_NO_PULL_REQUEST_TRANSITION_CODE], 'no_pr_transition', $params)
             . $this->hiddenByFlagCondition("COALESCE(t.git_branch, '') != ''", [self::HIDE_IF_BRANCH_ALREADY_SET_CODE], 'branch_set', $params)

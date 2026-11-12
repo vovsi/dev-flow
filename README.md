@@ -43,7 +43,7 @@ branch name and the PR description with an LLM, transitions the Jira status, log
     - [Option B: LM Studio (local, free)](#option-b-lm-studio-local-free)
   - [3. GitHub CLI — `[github]`](#3-github-cli--github)
   - [4. Git commands — `[git]`](#4-git-commands--git)
-  - [5. Checklist order — `[checklist]`](#5-checklist-order--checklist)
+  - [5. Checklist — `[checklist]`](#5-checklist--checklist)
   - [6. Team-specific texts — `[templates]` and `[docs]`](#6-team-specific-texts--templates-and-docs)
   - [7. Work day — `[worktime]`](#7-work-day--worktime)
   - [8. Dashboard metrics — `[dashboard]`](#8-dashboard-metrics--dashboard)
@@ -68,7 +68,7 @@ database is just a file next to the code.
    (or finds) a checklist for it in its own database.
 3. Then you work top to bottom: only the first unfinished item is unlocked. A completed item
    slides out of the list and the progress bar grows. Prefer picking steps in any order? Set
-   `strict_order = 0` in [`[checklist]`](#5-checklist-order--checklist) and the list becomes
+   `strict_order = 0` in [`[checklist]`](#5-checklist--checklist) and the list becomes
    free: all items stay visible and any of them is clickable.
 4. Reopening the same task does **not** reset your ticks — it only refreshes the data from Jira.
    To reset the checklist use the "Начать заново" ("Start over") button; to delete the task
@@ -78,7 +78,7 @@ database is just a file next to the code.
 
 | Step | What the app does | Integration needed |
 |---|---|---|
-| Указать Story Points *(set Story Points)* | A modal with 1/2/3/5/8/13/21 (the team poker deck without the non-numeric `?` and `∞` cards) → writes the field in Jira. The item is hidden if Story Points are already set on the task | Jira |
+| Указать Story Points *(set Story Points)* | A modal with 1/2/3/5/8/13/21 (the team poker deck without the non-numeric `?` and `∞` cards) → writes the field in Jira. The item is hidden if Story Points are already set on the task, or always with `show_story_points = 0` in [`[checklist]`](#5-checklist--checklist) | Jira |
 | Перевести в статус Doing *(transition to Doing)* | Transitions the Jira task to the status from your config. The item is hidden once the task is already in that status in Jira (for example, you moved it there by hand) or anywhere past "To Do" (Pull request, Blocked, Done…). The open task is re-read from Jira when you come back to the window (at most once a minute), so a status changed in Jira shows up without reopening the task | Jira |
 | Создать ветку в Git *(create a git branch)* | Generates a branch name with the LLM from the task title, copies it to the clipboard, stores it in the DB. The item is hidden once the task already has a branch name saved — the name itself stays at the bottom of the screen with its git commands dropdown; `Удалить ветку из задачи` there brings the item back | LLM (optional) |
 | Закоммитить код *(commit the code)* | A "what did you do" field → the LLM builds the commit message subject line in Conventional Commits form with the Jira key | LLM |
@@ -494,13 +494,14 @@ base branch goes into the `git rebase origin/<base>` command. Not set — the dr
 
 ---
 
-### 5. Checklist order — `[checklist]`
+### 5. Checklist — `[checklist]`
 
-How you walk through the checklist items of a task.
+How you walk through the checklist items of a task, and which optional items it shows.
 
 ```ini
 [checklist]
 strict_order = 1
+show_story_points = 1
 ```
 
 `strict_order = 1` (the default) — one step at a time: only the first unfinished item is
@@ -511,6 +512,11 @@ ahead.
 `strict_order = 0` — a free list: every item of the task stays visible, finished ones keep
 their green tick, and you can click any of them at any moment (there is nothing to skip, so
 the `Перейти сюда` button is not shown). Clicking a finished item runs its step again.
+
+`show_story_points = 1` (the default) — `Указать Story Points` *(set Story Points)* is shown
+while Story Points are not set on the Jira task. `show_story_points = 0` — the item is never
+shown (for teams that don't estimate in Story Points). Its ticks stay in the database, so
+switching back to `1` brings the item back as it was.
 
 ---
 

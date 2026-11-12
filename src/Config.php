@@ -30,6 +30,9 @@ final class Config
      */
     public const CHECKLIST_STRICT_ORDER_DEFAULT = true;
 
+    /** Показ пункта «Указать Story Points» по умолчанию (см. checklistShowStoryPoints()) — включён */
+    public const CHECKLIST_SHOW_STORY_POINTS_DEFAULT = true;
+
     /** Порог показателя «зависшие PR» по умолчанию, часов (см. stalePullRequestHours()) */
     public const STALE_PULL_REQUEST_HOURS_DEFAULT = 24;
 
@@ -419,13 +422,35 @@ final class Config
      */
     public static function checklistStrictOrder(): bool
     {
-        $value = trim((string) ((self::load()['checklist'] ?? [])['strict_order'] ?? ''));
+        return self::checklistFlag('strict_order', self::CHECKLIST_STRICT_ORDER_DEFAULT);
+    }
+
+    /**
+     * Показывать ли пункт «Указать Story Points» ([checklist].show_story_points). Включено (по
+     * умолчанию) — пункт виден, пока в задаче Jira Story Points не проставлен; выключено —
+     * скрыт всегда. Не бросает при отсутствии config/params.ini, а отдаёт дефолт: читается из
+     * ChecklistRepository на каждом запросе чек-листа, а чек-лист работает и без конфига.
+     */
+    public static function checklistShowStoryPoints(): bool
+    {
+        try {
+            return self::checklistFlag('show_story_points', self::CHECKLIST_SHOW_STORY_POINTS_DEFAULT);
+        } catch (RuntimeException) {
+            return self::CHECKLIST_SHOW_STORY_POINTS_DEFAULT;
+        }
+    }
+
+    /**
+     * Флаг-переключатель секции [checklist]. Выключается только явным «нулевым» значением —
+     * опечатка в значении не должна молча ломать поведение чек-листа по умолчанию.
+     */
+    private static function checklistFlag(string $key, bool $default): bool
+    {
+        $value = trim((string) ((self::load()['checklist'] ?? [])[$key] ?? ''));
         if ($value === '') {
-            return self::CHECKLIST_STRICT_ORDER_DEFAULT;
+            return $default;
         }
 
-        // Строгий порядок отключается только явным «нулевым» значением — опечатка в ключе
-        // не должна молча ломать основной режим работы чек-листа.
         return !in_array(strtolower($value), ['0', 'false', 'no', 'off'], true);
     }
 
