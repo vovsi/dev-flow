@@ -79,6 +79,13 @@ story_points_field = "customfield_10016"
 ; вас, застрявшие в блокировке дольше [dashboard].stale_blocked_hours рабочих часов).
 ; Необязательно — по умолчанию "Blocked".
 blocked_status = "Blocked"
+; Показатель дашборда «Code Review»: задачи, где вы указаны в пользовательском поле
+; Code Reviewer и которые сейчас в статусе code_review_status.
+; code_reviewer_field — ID кастомного поля (найти через GET /rest/api/2/field). Не задано —
+; показатель просто не показывается (поле есть не в каждой Jira).
+; code_review_status — необязательно, по умолчанию "Code Review".
+code_reviewer_field = "customfield_00000"
+code_review_status = "Code Review"
 ; Название статуса Jira, в который переводится задача по пункту «Перевести задачу в
 ; Pull Request» (должно точно совпадать с названием перехода в workflow вашей Jira). Можно
 ; перечислить через запятую несколько названий в порядке приоритета — например, если в разных

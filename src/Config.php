@@ -189,6 +189,26 @@ final class Config
     }
 
     /**
+     * ID кастомного поля Jira «Code Reviewer» (пользователь) для показателя дашборда
+     * «Code Review». Дефолта нет — поле есть не в каждой Jira: не задано — null, и показатель
+     * молча отключается (иначе JQL по несуществующему полю ронял бы весь дашборд).
+     */
+    public static function atlassianCodeReviewerField(): ?string
+    {
+        $field = trim((string) (self::load()['atlassian']['code_reviewer_field'] ?? ''));
+
+        return $field !== '' ? $field : null;
+    }
+
+    /** Название статуса Jira, задачи в котором считает показатель дашборда «Code Review». Не задано в конфиге — по умолчанию "Code Review" */
+    public static function atlassianCodeReviewStatus(): string
+    {
+        $status = trim((string) (self::load()['atlassian']['code_review_status'] ?? ''));
+
+        return $status !== '' ? $status : 'Code Review';
+    }
+
+    /**
      * Названия статусов Jira для перехода по пункту «Перевести в статус Doing», в порядке
      * приоритета — первый найденный в workflow задачи переход и будет использован. Формат —
      * «Doing, В работе» (см. commaList()): так можно задать основное название статуса и

@@ -2865,12 +2865,18 @@
 
     // ==================== Дашборд показателей (экран ввода ссылки) ====================
 
+    /** Подсказка показателя «висит в статусе дольше порога» — порог и дни приходят с сервера */
+    const stuckTooltip = (metric) =>
+        `Задачи в статусе «${metric.status}» дольше ${metric.hours} ч${daysOffNote(metric)}`;
+    const stuckEmptyText = (metric) =>
+        `Нет задач, зависших в статусе «${metric.status}» дольше ${metric.hours} ч${daysOffNote(metric)}.`;
+
     /**
      * Показатели дашборда: карта `ключ ответа api/dashboard.php → как его показать`.
-     * Оба показателя считаются одинаково (задачи на мне, висящие в статусе дольше порога
-     * рабочих часов) и отличаются только id элементов, подписью и заголовком модалки —
-     * поэтому рендер, тултип и список задач у них общие. Новый показатель = ещё одна запись
-     * здесь плюс плитка в public/index.php, править код ниже не требуется.
+     * Форма ответа у всех общая (count/status/tasks), поэтому рендер, скелетон и модалка со
+     * списком задач тоже общие; различаются id элементов, подписи, подсказка и текст пустого
+     * списка. Новый показатель = ещё одна запись здесь плюс плитка в public/index.php, править
+     * код ниже не требуется. Показателя нет в ответе (не настроен) — его плитка скрывается.
      */
     const DASHBOARD_METRICS = [
         {
@@ -2878,6 +2884,8 @@
             id: 'metric-stale-pr',
             // Подпись зависит от порога часов — он приходит с сервера, на фронте не зашит
             label: (metric) => `Зависшие PR > ${metric.hours} ч`,
+            tooltip: stuckTooltip,
+            emptyText: stuckEmptyText,
             modalTitle: 'Зависшие PR',
             modalIcon: '⏳',
         },
@@ -2885,8 +2893,19 @@
             key: 'stale_blocked',
             id: 'metric-stale-blocked',
             label: (metric) => `Blocked > ${metric.hours} ч`,
+            tooltip: stuckTooltip,
+            emptyText: stuckEmptyText,
             modalTitle: 'Зависшие Blocked',
             modalIcon: '🚧',
+        },
+        {
+            key: 'code_review',
+            id: 'metric-code-review',
+            label: () => 'Code Review',
+            tooltip: (metric) => `Задачи в статусе «${metric.status}», где вы — Code Reviewer`,
+            emptyText: (metric) => `Нет задач в статусе «${metric.status}», где вы — Code Reviewer.`,
+            modalTitle: 'Ждут моего ревью',
+            modalIcon: '👀',
         },
     ].map((view) => ({
         ...view,
@@ -2935,15 +2954,14 @@
 
         DASHBOARD_METRICS.forEach((view) => {
             view.data = data[view.key] || null;
+            view.el.classList.toggle('hidden', !view.data);
             if (!view.data) return;
 
             view.valueEl.textContent = String(view.data.count || 0);
             // Порог, название статуса и нерабочие дни приходят с сервера (DashboardService,
             // [atlassian]/[worktime]/[dashboard] в конфиге) — на фронте их не зашиваем
             view.labelEl.textContent = view.label(view.data);
-            view.el.dataset.tooltip =
-                `Задачи в статусе «${view.data.status}» дольше ${view.data.hours} ч`
-                + daysOffNote(view.data);
+            view.el.dataset.tooltip = view.tooltip(view.data);
         });
     }
 
@@ -2989,13 +3007,12 @@
     // Клик по показателю — список задач за числом, каждая строка ведёт на задачу в Jira
     DASHBOARD_METRICS.forEach((view) => {
         view.el.addEventListener('click', async () => {
-            const tasks = (view.data && view.data.tasks) || [];
-            const hours = (view.data && view.data.hours) || 0;
-            const status = (view.data && view.data.status) || '';
+            if (!view.data) return;
+            const tasks = view.data.tasks || [];
 
             const bodyHtml = '<div class="today-tasks-modal">' +
                 (tasks.length === 0
-                    ? `<p class="today-tasks-empty">Нет задач, зависших в статусе «${escapeHtml(status)}» дольше ${hours} ч${escapeHtml(daysOffNote(view.data))}.</p>`
+                    ? `<p class="today-tasks-empty">${escapeHtml(view.emptyText(view.data))}</p>`
                     : taskListHtml(tasks, { withStatus: false, withTime: false })) +
                 '</div>';
 

@@ -414,27 +414,73 @@ final class JiraClient
             $changedBefore->format('Y/m/d H:i')
         );
 
-        // Тот же /search/jql, что и у сегодняшних ворклогов (старый /search на Jira Cloud
-        // отвечает HTTP 410). Зависших задач у одного человека заведомо меньше 100 —
-        // пагинация не нужна.
+        $result = [];
+        foreach ($this->searchIssueList($jql, "при поиске задач, зависших в статусе «{$statusName}»") as $issue) {
+            $lastChangedAt = $this->lastTransitionToStatus($issue['task_id'], $statusName);
+            if ($lastChangedAt !== null && $lastChangedAt->getTimestamp() >= $changedBefore->getTimestamp()) {
+                // Реальный последний переход в статус случился позже порога — задача не зависла,
+                // JQL нашёл её по более старому переходу (см. комментарий метода выше)
+                continue;
+            }
+
+            $result[] = $issue;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Задачи в статусе $statusName, где текущий пользователь указан в пользовательском поле
+     * $reviewerField (ID кастомного поля, например customfield_12172) — то есть ждут его ревью.
+     * Без порога по времени: ревью ждёт с момента перевода в статус.
+     *
+     * @return list<array{task_id: string, title: string, status: string, link: string}>
+     */
+    public function fetchIssuesAwaitingReview(string $reviewerField, string $statusName): array
+    {
+        $jql = sprintf(
+            '%s = currentUser() AND status = "%s" ORDER BY updated ASC',
+            $this->jqlFieldRef($reviewerField),
+            str_replace('"', '\\"', $statusName)
+        );
+
+        return $this->searchIssueList($jql, "при поиске задач на ревью в статусе «{$statusName}»");
+    }
+
+    /**
+     * ID кастомного поля → ссылка на него в JQL: customfield_12172 → cf[12172]. По ID, а не по
+     * названию — название поля в Jira могут переименовать, ID нет. Не похоже на ID — значит,
+     * в конфиге название поля, оно берётся в кавычки.
+     */
+    private function jqlFieldRef(string $field): string
+    {
+        if (preg_match('/^customfield_(\d+)$/', $field, $m) === 1) {
+            return "cf[{$m[1]}]";
+        }
+
+        return '"' . str_replace('"', '\\"', $field) . '"';
+    }
+
+    /**
+     * JQL-поиск задач в виде строк списка дашборда. Тот же /search/jql, что и у сегодняшних
+     * ворклогов (старый /search на Jira Cloud отвечает HTTP 410). Задач в показателе у одного
+     * человека заведомо меньше 100 — пагинация не нужна.
+     *
+     * @return list<array{task_id: string, title: string, status: string, link: string}>
+     */
+    private function searchIssueList(string $jql, string $errorContext): array
+    {
         $search = $this->request(
             'GET',
             '/rest/api/2/search/jql?jql=' . rawurlencode($jql) . '&fields=key,summary,status&maxResults=100',
             null,
-            "при поиске задач, зависших в статусе «{$statusName}»"
+            $errorContext
         );
 
         $result = [];
         foreach (($search['issues'] ?? []) as $issue) {
             $key = (string) ($issue['key'] ?? '');
             if ($key === '') {
-                continue;
-            }
-
-            $lastChangedAt = $this->lastTransitionToStatus($key, $statusName);
-            if ($lastChangedAt !== null && $lastChangedAt->getTimestamp() >= $changedBefore->getTimestamp()) {
-                // Реальный последний переход в статус случился позже порога — задача не зависла,
-                // JQL нашёл её по более старому переходу (см. комментарий метода выше)
                 continue;
             }
 

@@ -162,19 +162,20 @@ toggle that turns Claude Code desktop's notification hooks on and off, plus a ma
 picker for how those notifications are delivered
 (see [10. Claude Code notifications](#10-claude-code-notifications--claude)).
 
-The link screen also shows a small dashboard above the input field: two tiles side by side, both
-counting Jira tasks **assigned to you** that have been sitting in one status for longer than its
-threshold from `[dashboard]`.
+The link screen also shows a small dashboard above the input field: up to three tiles side by
+side. The first two count Jira tasks **assigned to you** that have been sitting in one status for
+longer than its threshold from `[dashboard]`; the third counts tasks waiting for **your review**.
 
 | Tile | Counts tasks in |
 |---|---|
 | "Зависшие PR > 24 ч" *(stuck PRs)*, blue | the Pull request status (`pull_request_status`) |
 | "Blocked > 24 ч", orange | the Blocked status (`blocked_status`) |
+| "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set |
 
 **Days off don't count** — a PR moved on Friday at 17:00 only becomes "stuck" on Monday at 17:00,
 not on Saturday (the weekdays to skip live in `[worktime].non_working_days`). Click a tile to get
 the list of its tasks — each row links to Jira; hover the tile to see the status, the threshold
-and which days are skipped. The round button on the right refreshes **both** numbers at once;
+and which days are skipped. The round button on the right refreshes **all** numbers at once;
 hover it to see how long ago they were fetched. Like the "time logged today" indicator, they also
 refresh on their own whenever you come back to the window (at most once a minute), so a PR merged
 in another tab doesn't keep counting.
@@ -286,6 +287,8 @@ story_points_field = "customfield_10016"
 doing_status = "Doing"
 pull_request_status = "Pull request"
 blocked_status = "Blocked"
+code_reviewer_field = "customfield_12345"
+code_review_status = "Code Review"
 ```
 
 **Where to get `api_token`** (this is not your account password — a password will not work):
@@ -347,6 +350,12 @@ one, and the transition out of the current status disappears once the task is in
 **`blocked_status`** — the status counted by the orange "Blocked" dashboard tile (see
 [7. Dashboard metrics](#7-dashboard-metrics--dashboard)). Nothing is ever transitioned into it,
 so it only has to match the **status** name in Jira, not a transition. Default is `Blocked`.
+
+**`code_reviewer_field`** / **`code_review_status`** — the green "Code Review" dashboard tile:
+tasks in `code_review_status` (default `Code Review`) where you are the user in the
+`code_reviewer_field` custom field. The field is the **ID** of a user-picker field (find it via
+`GET /rest/api/2/field`, look for the "Code Reviewer" name). There is no default — leave it empty
+and the tile simply isn't shown.
 
 > Without the `[atlassian]` section the app still works: tasks open without a title from Jira,
 > and the Jira-backed checklist items are simply ticked without any external action.
@@ -684,7 +693,7 @@ fails to write, and everything else keeps working.
 | Secrets are not exposed | `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/config/params.ini` | `404` — the router serves nothing but `public/` and `api/` |
 | Jira | Paste a link to a real task | The task key shows up on top, the checklist renders; the "time logged today" indicator appears in the top left |
 | Jira (token) | `curl -s -u "email:token" "https://your-domain.atlassian.net/rest/api/2/myself"` | JSON with your account, not a `401` |
-| The dashboard | Look above the "task link" field | Two tiles with numbers — the blue "Зависшие PR > 24 ч" and the orange "Blocked > 24 ч"; clicking either opens its task list |
+| The dashboard | Look above the "task link" field | Tiles with numbers — the blue "Зависшие PR > 24 ч", the orange "Blocked > 24 ч" and (with `code_reviewer_field` set) the green "Code Review"; clicking any opens its task list |
 | The dashboard alert dot | Open a task while a metric is above zero | A small red dot on the back arrow in the top-left corner |
 | The LLM | Reach "Создать ветку в Git" → "Сгенерировать" | A branch name lands in the field |
 | GitHub CLI | `gh auth status` | `Logged in to github.com` |
@@ -726,6 +735,7 @@ PHP logs when running under Docker: `docker compose logs -f app`.
 | A checklist item hangs for a few seconds after a click (a spinner in place of the service icon) | The server handles requests one at a time and is busy with Jira. Under Docker `PHP_CLI_SERVER_WORKERS` is already set — recreate the container with `docker compose up -d`; with a local PHP start the server as shown in "Run" above |
 | Code changes don't show up | Aggressive browser caching. Static assets are versioned by mtime automatically; under Docker run `docker compose restart` after editing |
 | The dashboard above the input field is missing | `[atlassian]` isn't configured or Jira is unreachable — there is nothing to count, so the block hides itself. Check the `myself` call above |
+| The green "Code Review" tile is missing | `[atlassian].code_reviewer_field` isn't set — the tile is off by design. Put the field ID there (`customfield_…`) |
 | A dashboard counter stays at `0` with an old task in that status | Days off are skipped, so the age is measured in working hours only: check `[worktime].non_working_days` and `[dashboard].stale_pull_request_hours` / `stale_blocked_hours`. Also make sure `pull_request_status` / `blocked_status` match the status names in Jira exactly |
 | Time you just logged isn't in the list | The Jira Cloud search index updates with a delay — the app re-fetches the open task directly, the rest show up within a few seconds |
 | The channel picker under "Уведомления" is missing | Only one channel is available — fill in `telegram_bot_token`/`telegram_chat_id` in `[claude]` to get Telegram as well |

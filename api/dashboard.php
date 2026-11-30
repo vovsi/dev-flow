@@ -11,7 +11,7 @@ use App\TaskRepository;
  * @OA\Post(
  *     path="/dashboard",
  *     summary="Get dashboard metrics.",
- *     description="Read-only endpoint that returns numeric dashboard metrics: issues assigned to the current user stuck in the Pull request status and in the Blocked status for longer than their thresholds in working hours — days off from [worktime].non_working_days are skipped (with the task list behind every number).",
+ *     description="Read-only endpoint that returns numeric dashboard metrics: issues assigned to the current user stuck in the Pull request status and in the Blocked status for longer than their thresholds in working hours — days off from [worktime].non_working_days are skipped — and issues in the Code Review status where the current user is the Code Reviewer (only when [atlassian].code_reviewer_field is set), with the task list behind every number.",
  *     @OA\RequestBody(
  *         required=false,
  *         description="No parameters",
@@ -46,6 +46,16 @@ use App\TaskRepository;
  *                      @OA\Property(property="title", type="string", example="Waiting for the payment provider"),
  *                      @OA\Property(property="status", type="string", example="Blocked"),
  *                      @OA\Property(property="link", type="string", example="https://example.atlassian.net/browse/PROJ-124")
+ *                  ))
+ *              ),
+ *              @OA\Property(property="code_review", type="object",
+ *                  @OA\Property(property="count", type="integer", example=2),
+ *                  @OA\Property(property="status", type="string", example="Code Review"),
+ *                  @OA\Property(property="tasks", type="array", @OA\Items(
+ *                      @OA\Property(property="task_id", type="string", example="PROJ-125"),
+ *                      @OA\Property(property="title", type="string", example="Add subscription cancel reason"),
+ *                      @OA\Property(property="status", type="string", example="Code Review"),
+ *                      @OA\Property(property="link", type="string", example="https://example.atlassian.net/browse/PROJ-125")
  *                  ))
  *              )
  *          )

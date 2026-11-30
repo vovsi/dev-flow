@@ -138,6 +138,12 @@ final class JiraSyncService
         return $this->client->fetchIssuesStuckInStatus($statusName, $changedBefore);
     }
 
+    /** @return list<array{task_id: string, title: string, status: string, link: string}> */
+    public function getIssuesAwaitingReview(string $reviewerField, string $statusName): array
+    {
+        return $this->client->fetchIssuesAwaitingReview($reviewerField, $statusName);
+    }
+
     /** Таймзона пользователя Jira — нужна тому, кто считает абсолютные границы для JQL */
     public function getUserTimeZone(): DateTimeZone
     {

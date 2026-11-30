@@ -29,6 +29,8 @@ final class DashboardService
         private readonly int $stalePullRequestHours = Config::STALE_PULL_REQUEST_HOURS_DEFAULT,
         private readonly int $staleBlockedHours = Config::STALE_BLOCKED_HOURS_DEFAULT,
         private readonly array $nonWorkingWeekdays = [],
+        private readonly ?string $codeReviewerField = null,
+        private readonly string $codeReviewStatus = 'Code Review',
     ) {
     }
 
@@ -51,12 +53,14 @@ final class DashboardService
             Config::atlassianBlockedStatus(),
             Config::stalePullRequestHours(),
             Config::staleBlockedHours(),
-            Config::nonWorkingWeekdays()
+            Config::nonWorkingWeekdays(),
+            Config::atlassianCodeReviewerField(),
+            Config::atlassianCodeReviewStatus()
         );
     }
 
     /**
-     * @return array<string, array{count: int, hours: int, status: string, non_working_weekdays: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}>
+     * @return array<string, array{count: int, hours?: int, status: string, non_working_weekdays?: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}>
      */
     public function metrics(): array
     {
@@ -65,9 +69,34 @@ final class DashboardService
         // показатели — иначе каждый дёргал бы /myself за одним и тем же значением
         $now = new DateTimeImmutable('now', $this->jiraSync->getUserTimeZone());
 
-        return [
+        $metrics = [
             'stale_pull_requests' => $this->stuckInStatus($now, $this->pullRequestStatus, $this->stalePullRequestHours),
             'stale_blocked' => $this->stuckInStatus($now, $this->blockedStatus, $this->staleBlockedHours),
+        ];
+
+        // Поле Code Reviewer не задано — показателя нет в ответе вовсе, фронт прячет его плитку
+        if ($this->codeReviewerField !== null) {
+            $metrics['code_review'] = $this->awaitingMyReview();
+        }
+
+        return $metrics;
+    }
+
+    /**
+     * Задачи, где я указан ревьюером и которые сейчас в статусе Code Review. Порога нет —
+     * ревью нужно сделать, сколько бы задача ни висела, поэтому и форма ответа без
+     * hours/non_working_weekdays.
+     *
+     * @return array{count: int, status: string, tasks: list<array{task_id: string, title: string, status: string, link: string}>}
+     */
+    private function awaitingMyReview(): array
+    {
+        $tasks = $this->jiraSync->getIssuesAwaitingReview((string) $this->codeReviewerField, $this->codeReviewStatus);
+
+        return [
+            'count' => count($tasks),
+            'status' => $this->codeReviewStatus,
+            'tasks' => $tasks,
         ];
     }
 
