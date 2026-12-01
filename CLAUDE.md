@@ -90,6 +90,7 @@ src/
   Config.php               — чтение/валидация config/params.ini с дефолтами (Repository-подобный
                              ленивый статический кэш, тот же приём, что у Database::connection())
   TaskRepository.php       — CRUD по таблице tasks + разбор ссылки на задачу (Repository)
+  TaskNoteRepository.php   — личные заметки по Jira-ключу задачи, таблица task_notes (Repository)
   ChecklistRepository.php  — CRUD/бизнес-правила по checklist и task_checklist (Repository)
   TaskService.php          — оркестрация «найти-или-создать задачу + подготовить чек-лист»,
                              фасад над Jira-интеграцией (JiraSyncService)
@@ -140,6 +141,8 @@ api/
   jira_description_sections.php — POST: read-only чтение блока секций из описания задачи
   save_jira_description.php  — POST: записать отредактированный блок секций в описание задачи
   dashboard.php              — POST: read-only показатели дашборда (зависшие PR)
+  get_task_notes.php         — POST: read-only личные заметки по списку Jira-ключей
+  save_task_note.php         — POST: сохранить личную заметку по Jira-ключу (пустая — удалить)
   today_time_spent.php       — POST: read-only затреканное сегодня время по всем задачам
   today_time_spent_breakdown.php — POST: read-only затреканное сегодня время по задачам (список)
   get_time_spent.php         — POST: read-only уже затреканное время по одной задаче
@@ -278,6 +281,7 @@ tasks(id, task_link UNIQUE, task_id, title, description, story_points_set, in_do
       stat)
 checklist(id, code UNIQUE, title, sort_order)
 task_checklist(id, task_id, checklist_id, is_done, UNIQUE(task_id, checklist_id))
+task_notes(task_key PRIMARY KEY, note, updated_at)
 ```
 
 - `tasks.task_link` / `tasks.task_id` — по ним ищется существующая задача (`TaskRepository::findByLinkOrTaskId`).
@@ -310,6 +314,11 @@ task_checklist(id, task_id, checklist_id, is_done, UNIQUE(task_id, checklist_id)
 - `checklist.code` — единственный стабильный идентификатор смысла пункта, см. выше.
 - `checklist.sort_order` — порядок отображения; можно менять свободно.
 - `task_checklist.is_done` — состояние конкретного пункта у конкретной задачи.
+- `task_notes` — личные заметки по задачам (`TaskNoteRepository`), ключ — **Jira-ключ**, а не
+  `tasks.id`: заметки пишутся и к чужим задачам из списка Code Review дашборда, которых в
+  `tasks` нет (заводить им строку `tasks` значило бы создать «задачу» с чек-листом). Пустая
+  заметка удаляется, а не хранится пустой строкой. Удаление задачи (`delete_task.php`)
+  заметку не трогает.
 
 Курс валют для расчёта заработка (`ExchangeRateClient`) кэшируется не в SQLite, а в отдельном
 файле `storage/exchange_rate_cache.json` (`{rate, fetched_at}`, TTL 6 часов) — это не часть
@@ -1064,6 +1073,14 @@ Read-only (`DashboardService::metrics()`): считает числовые по�
 по таймеру нет — как и у индикатора затреканного времени, с которым дашборд делит и константу
 троттлинга, и общий обработчик возврата фокуса (`refreshOnReturn()` в инициализации).
 
+### `POST /api/get_task_notes.php` / `POST /api/save_task_note.php` — личные заметки по задачам
+
+Запросы: `{ "task_keys": ["PROJ-123", ...] }` → `{ "notes": { "PROJ-123": "текст" } }` (задачи
+без заметки в ответ не попадают, всегда объект); `{ "task_key": "PROJ-123", "note": "текст" }` →
+`{ "success": true }`, пустой `note` удаляет заметку, 422 — не передан `task_key`. Только SQLite
+(`TaskNoteRepository`), сервис не нужен — бизнес-логики сверх записи нет. Вызываются модалкой
+показателя Code Review (см. Frontend, дашборд).
+
 ### `POST /api/today_time_spent.php` — затреканное сегодня время (по всем задачам)
 
 Запрос: `{ "task_id": 1 }` — `task_id` (`tasks.id`) необязателен, см. правило про задержку
@@ -1524,7 +1541,13 @@ Code и проверяет, есть ли там непустой ключ `hook
   `/review-jira-task <ссылка на задачу>` (`SKILL_REVIEW_JIRA_COMMAND`, ревью чужой задачи делает
   тот же скилл): поле `copyAction` записи `DASHBOARD_METRICS` → одноимённая опция
   `taskListHtml()` (строка оборачивается в `.today-task-row`, кнопка `.today-task-copy` поверх неё
-  справа сверху — кнопку нельзя вкладывать в `<a>`). Порог,
+  справа сверху — кнопку нельзя вкладывать в `<a>`). Там же под каждой задачей — поле личной
+  заметки (`withNotes` записи → опция `notes` у `taskListHtml()`, карта «ключ → текст»; строка
+  становится карточкой `.today-task-row--note`, поле `.today-task-note` растёт по содержимому):
+  заметки читаются `api/get_task_notes.php` **до** показа модалки (SQLite, быстро — поля не
+  заполняются рывком), сохраняются `bindTaskNotes()` через `api/save_task_note.php` по паузе в
+  наборе (`TASK_NOTE_SAVE_DELAY_MS`) и на `blur`, без кнопки «Сохранить» и без индикации
+  загрузки (только SQLite); ошибка — тост. Порог,
   название статуса и нерабочие дни приходят с сервера — подпись, подсказка и приписка
   «(Сб, Вс не считаем)» (`daysOffNote()` + `WEEKDAY_SHORT` в `app.js`) собираются из ответа,
   в тексты не зашиты: не заданы нерабочие дни — приписки нет вообще. Плитка показателя

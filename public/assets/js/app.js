@@ -2728,6 +2728,8 @@
         const withStatus = !(options && options.withStatus === false);
         const withTime = !(options && options.withTime === false);
         const copyAction = options && options.copyAction;
+        // notes — карта «ключ задачи → заметка»; передана — у каждой строки поле личной заметки
+        const notes = options && options.notes;
         return '<div class="today-tasks-list">' +
             tasks
                 .map((task) => {
@@ -2739,22 +2741,68 @@
                         (withStatus ? `<span class="today-task-status">${escapeHtml(task.status || '')}</span>` : '') +
                         (withTime ? `<span class="today-task-time">${escapeHtml(formatDuration(task.seconds))}</span>` : '') +
                         '</a>';
-                    if (!copyAction) return link;
-                    // Кнопка не может лежать внутри <a> (вложенные интерактивные элементы) —
-                    // поэтому строка оборачивается, а кнопка встаёт поверх неё справа сверху
-                    const command = `${copyAction.command} ${safeHttpUrl(task.link)}`.trim();
-                    return '<div class="today-task-row">' + link +
-                        '<button type="button" class="today-task-copy" data-copy-command="' +
-                        escapeHtml(command) + '">' +
-                        '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
-                        'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-                        '<rect x="9" y="9" width="12" height="12" rx="2"/>' +
-                        '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
-                        escapeHtml(copyAction.label) + '</button>' +
-                        '</div>';
+                    if (!copyAction && !notes) return link;
+                    // Кнопка и поле не могут лежать внутри <a> (вложенные интерактивные элементы) —
+                    // поэтому строка оборачивается, кнопка встаёт поверх неё справа сверху,
+                    // а поле заметки — под ссылкой в той же карточке
+                    const copyHtml = copyAction
+                        ? '<button type="button" class="today-task-copy" data-copy-command="' +
+                            escapeHtml(`${copyAction.command} ${safeHttpUrl(task.link)}`.trim()) + '">' +
+                            '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
+                            'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                            '<rect x="9" y="9" width="12" height="12" rx="2"/>' +
+                            '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
+                            escapeHtml(copyAction.label) + '</button>'
+                        : '';
+                    const noteHtml = notes
+                        ? '<textarea class="today-task-note" rows="1" placeholder="Заметка для себя…" ' +
+                            `aria-label="Заметка по задаче ${escapeHtml(task.task_id)}" ` +
+                            `data-note-key="${escapeHtml(task.task_id)}">` +
+                            escapeHtml(notes[task.task_id] || '') + '</textarea>'
+                        : '';
+                    return `<div class="today-task-row${notes ? ' today-task-row--note' : ''}">` +
+                        link + copyHtml + noteHtml + '</div>';
                 })
                 .join('') +
             '</div>';
+    }
+
+    /** Пауза после последнего нажатия клавиши перед сохранением заметки */
+    const TASK_NOTE_SAVE_DELAY_MS = 600;
+
+    /**
+     * Поля личных заметок в списке задач (taskListHtml с notes): высота по содержимому и
+     * автосохранение в БД (api/save_task_note.php) — по паузе в наборе и при уходе с поля,
+     * отдельной кнопки «Сохранить» нет. Запрос только в SQLite, поэтому без индикации загрузки.
+     */
+    function bindTaskNotes(containerEl) {
+        containerEl.querySelectorAll('[data-note-key]').forEach((field) => {
+            let saved = field.value;
+            let timer = null;
+            const autosize = () => {
+                field.style.height = 'auto';
+                field.style.height = `${field.scrollHeight}px`;
+            };
+            const save = async () => {
+                clearTimeout(timer);
+                if (field.value === saved) return;
+                const note = field.value;
+                try {
+                    await apiCall('../api/save_task_note.php', { task_key: field.dataset.noteKey, note });
+                    saved = note;
+                } catch (e) {
+                    showToast(e.message || 'Не удалось сохранить заметку');
+                }
+            };
+            field.addEventListener('input', () => {
+                autosize();
+                clearTimeout(timer);
+                timer = setTimeout(save, TASK_NOTE_SAVE_DELAY_MS);
+            });
+            field.addEventListener('blur', save);
+            // Высота считается после показа модалки — у скрытого поля scrollHeight нулевой
+            requestAnimationFrame(autosize);
+        });
     }
 
     /**
@@ -2925,6 +2973,8 @@
             modalIcon: '👀',
             // Ревью чужой задачи делает тот же скилл, что и проверку своей
             copyAction: { label: TASK_CODE_REVIEW_LABEL, command: SKILL_REVIEW_JIRA_COMMAND },
+            // Заметки по ходу ревью чужой задачи — хранятся в БД по Jira-ключу
+            withNotes: true,
         },
     ].map((view) => ({
         ...view,
@@ -3029,10 +3079,19 @@
             if (!view.data) return;
             const tasks = view.data.tasks || [];
 
+            // Заметки лежат в SQLite — запрос быстрый, поэтому ждём его до показа модалки, чтобы
+            // поля не появились пустыми и не заполнились рывком. Ошибка — поля пустые, но рабочие
+            let notes;
+            if (view.withNotes && tasks.length > 0) {
+                notes = await apiCall('../api/get_task_notes.php', { task_keys: tasks.map((task) => task.task_id) })
+                    .then((data) => data.notes || {})
+                    .catch(() => ({}));
+            }
+
             const bodyHtml = '<div class="today-tasks-modal">' +
                 (tasks.length === 0
                     ? `<p class="today-tasks-empty">${escapeHtml(view.emptyText(view.data))}</p>`
-                    : taskListHtml(tasks, { withStatus: false, withTime: false, copyAction: view.copyAction })) +
+                    : taskListHtml(tasks, { withStatus: false, withTime: false, copyAction: view.copyAction, notes })) +
                 '</div>';
 
             const title = tasks.length === 0
@@ -3047,6 +3106,7 @@
                         notifyCopied(`команда «${button.dataset.copyCommand}»`);
                     });
                 });
+                bindTaskNotes(bodyEl);
             });
         });
     });

@@ -55,3 +55,13 @@ CREATE TABLE IF NOT EXISTS task_checklist (
     FOREIGN KEY (checklist_id) REFERENCES checklist(id),
     UNIQUE (task_id, checklist_id)
 );
+
+-- Личные заметки по задаче Jira. Отдельно от tasks намеренно: заметки пишутся и к чужим
+-- задачам (список Code Review на дашборде), которых в tasks нет, а заводить им строку
+-- tasks значило бы создавать «задачу» с чек-листом ради одной строки текста.
+-- Ключ — Jira-ключ (PROJ-123), он же связывает заметку с tasks.task_id своей задачи.
+CREATE TABLE IF NOT EXISTS task_notes (
+    task_key TEXT PRIMARY KEY,
+    note TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
