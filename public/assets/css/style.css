@@ -1321,6 +1321,47 @@ html[data-theme="dark"] .modal:has(.congrats-modal) {
     background: var(--accent-soft);
 }
 
+/* Строка списка с кнопкой действия (taskListHtml с copyAction): кнопка лежит поверх
+   строки-ссылки справа сверху — в ряду с ключом задачи, где место свободно (тайтл
+   переносится на свою строку). Отдельной колонкой она отняла бы ширину у тайтла в 500×500 */
+.today-task-row {
+    position: relative;
+}
+
+.today-task-copy {
+    position: absolute;
+    /* по центру строки с ключом задачи и с тем же отступом справа, что у самой строки */
+    top: 7px;
+    right: 12px;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 9px;
+    border: none;
+    border-radius: 11px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.today-task-copy svg {
+    flex: none;
+}
+
+.today-task-copy:hover {
+    background: var(--accent);
+    color: #fff;
+}
+
+.today-task-copy:active {
+    transform: scale(0.96);
+}
+
 .today-task-id {
     flex: none;
     font-weight: 700;

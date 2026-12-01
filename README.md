@@ -170,7 +170,7 @@ longer than its threshold from `[dashboard]`; the third counts tasks waiting for
 |---|---|
 | "Зависшие PR > 24 ч" *(stuck PRs)*, blue | the Pull request status (`pull_request_status`) |
 | "Blocked > 24 ч", orange | the Blocked status (`blocked_status`) |
-| "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set |
+| "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set. Each task in its list has a "/task-code-review" button that copies `/review-jira-task <task link>` for the Claude Code skill |
 
 **Days off don't count** — a PR moved on Friday at 17:00 only becomes "stuck" on Monday at 17:00,
 not on Saturday (the weekdays to skip live in `[worktime].non_working_days`). Click a tile to get

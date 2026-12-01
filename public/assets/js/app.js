@@ -46,6 +46,10 @@
      * (пункт `review_jira_task`) */
     const SKILL_REVIEW_JIRA_COMMAND = '/review-jira-task';
 
+    /** Подпись кнопки у строки показателя «Code Review»: копирует команду того же скилла
+     * проверки задачи (`SKILL_REVIEW_JIRA_COMMAND`) со ссылкой на задачу из строки */
+    const TASK_CODE_REVIEW_LABEL = '/task-code-review';
+
     /** Шаблон блока секций описания задачи (пункт `jira_description`) — приходит из того же
      * PHP-кода, который пишет блок в Jira (JiraDescriptionService::template()), чтобы список
      * секций не завёлся на фронте вторым, разъезжающимся с ним, экземпляром */
@@ -2723,19 +2727,32 @@
     function taskListHtml(tasks, options) {
         const withStatus = !(options && options.withStatus === false);
         const withTime = !(options && options.withTime === false);
+        const copyAction = options && options.copyAction;
         return '<div class="today-tasks-list">' +
             tasks
-                .map(
-                    (task) =>
-                        '<a class="today-task-item" href="' +
+                .map((task) => {
+                    const link = '<a class="today-task-item" href="' +
                         escapeHtml(safeHttpUrl(task.link)) +
                         '" target="_blank" rel="noopener">' +
                         `<span class="today-task-id">${escapeHtml(task.task_id)}</span>` +
                         `<span class="today-task-title">${escapeHtml(task.title)}</span>` +
                         (withStatus ? `<span class="today-task-status">${escapeHtml(task.status || '')}</span>` : '') +
                         (withTime ? `<span class="today-task-time">${escapeHtml(formatDuration(task.seconds))}</span>` : '') +
-                        '</a>'
-                )
+                        '</a>';
+                    if (!copyAction) return link;
+                    // Кнопка не может лежать внутри <a> (вложенные интерактивные элементы) —
+                    // поэтому строка оборачивается, а кнопка встаёт поверх неё справа сверху
+                    const command = `${copyAction.command} ${safeHttpUrl(task.link)}`.trim();
+                    return '<div class="today-task-row">' + link +
+                        '<button type="button" class="today-task-copy" data-copy-command="' +
+                        escapeHtml(command) + '">' +
+                        '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
+                        'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                        '<rect x="9" y="9" width="12" height="12" rx="2"/>' +
+                        '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
+                        escapeHtml(copyAction.label) + '</button>' +
+                        '</div>';
+                })
                 .join('') +
             '</div>';
     }
@@ -2906,6 +2923,8 @@
             emptyText: (metric) => `Нет задач в статусе «${metric.status}», где вы — Code Reviewer.`,
             modalTitle: 'Ждут моего ревью',
             modalIcon: '👀',
+            // Ревью чужой задачи делает тот же скилл, что и проверку своей
+            copyAction: { label: TASK_CODE_REVIEW_LABEL, command: SKILL_REVIEW_JIRA_COMMAND },
         },
     ].map((view) => ({
         ...view,
@@ -3013,13 +3032,22 @@
             const bodyHtml = '<div class="today-tasks-modal">' +
                 (tasks.length === 0
                     ? `<p class="today-tasks-empty">${escapeHtml(view.emptyText(view.data))}</p>`
-                    : taskListHtml(tasks, { withStatus: false, withTime: false })) +
+                    : taskListHtml(tasks, { withStatus: false, withTime: false, copyAction: view.copyAction })) +
                 '</div>';
 
             const title = tasks.length === 0
                 ? `${view.modalTitle} ${view.modalIcon}`
                 : `${view.modalTitle}: ${tasks.length} ${view.modalIcon}`;
-            await showModal(title, bodyHtml, [{ label: 'Закрыть', primary: true }]);
+            await showModal(title, bodyHtml, [{ label: 'Закрыть', primary: true }], (bodyEl) => {
+                // Слушатели на кнопках, а не на bodyEl: тело модалки общее для всех окон,
+                // и делегат на нём накапливался бы с каждым открытием
+                bodyEl.querySelectorAll('[data-copy-command]').forEach((button) => {
+                    button.addEventListener('click', async () => {
+                        await copyText(button.dataset.copyCommand);
+                        notifyCopied(`команда «${button.dataset.copyCommand}»`);
+                    });
+                });
+            });
         });
     });
 
