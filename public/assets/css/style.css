@@ -1583,6 +1583,33 @@ html[data-theme="dark"] .modal:has(.congrats-modal) {
     background: var(--accent-soft);
 }
 
+.recent-task-main {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.recent-task-code {
+    flex: none;
+}
+
+/* Заголовок — справочная подпись в одну строку с ключом: обрезается многоточием, чтобы
+   строка не росла в высоту и в окне 500×500 влезало столько же задач, сколько без него */
+.recent-task-title {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-secondary);
+    font-weight: 400;
+    font-size: 12.5px;
+}
+
+.recent-task-title:empty {
+    display: none;
+}
+
 .recent-task-percent {
     flex: none;
     /* Ширина держится и пока на месте процента скелетон — строка не «прыгает» */

@@ -72,7 +72,8 @@ database is just a file next to the code.
    free: all items stay visible and any of them is clickable.
 4. Reopening the same task does **not** reset your ticks — it only refreshes the data from Jira.
    To reset the checklist use the "Начать заново" ("Start over") button; to delete the task
-   entirely use the trash icon in the recent tasks list on the link screen.
+   entirely use the trash icon in the recent tasks list on the link screen. That list shows each
+   task's key, its Jira title and the checklist completion percentage.
 
 ## Checklist steps
 

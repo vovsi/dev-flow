@@ -1336,7 +1336,7 @@
     /** Добавляет задачу в начало списка последних (без дублей, максимум RECENT_TASKS_LIMIT) */
     function rememberRecentTask(task) {
         const withoutCurrent = getRecentTasks().filter((t) => t.taskId !== task.task_id);
-        withoutCurrent.unshift({ taskId: task.task_id, link: task.task_link });
+        withoutCurrent.unshift({ taskId: task.task_id, link: task.task_link, title: task.title || '' });
         localStorage.setItem(
             RECENT_TASKS_STORAGE_KEY,
             JSON.stringify(withoutCurrent.slice(0, RECENT_TASKS_LIMIT))
@@ -1402,7 +1402,10 @@
             openBtn.type = 'button';
             openBtn.className = 'recent-task-open';
             openBtn.innerHTML =
+                '<span class="recent-task-main">' +
                 `<span class="recent-task-code">${escapeHtml(task.taskId)}</span>` +
+                `<span class="recent-task-title">${escapeHtml(task.title || '')}</span>` +
+                '</span>' +
                 `<span class="recent-task-percent">${skeletonHtml()}</span>` +
                 '<span class="task-ripple" aria-hidden="true">' +
                 '<span></span><span></span><span></span><span></span>' +
@@ -1439,6 +1442,11 @@
                     const done = data.checklist.filter((item) => item.is_done).length;
                     const percent = total === 0 ? 0 : Math.round((done / total) * 100);
                     openBtn.querySelector('.recent-task-percent').textContent = `${percent}%`;
+                    // Заголовок из localStorage мог устареть или отсутствовать (записи до его
+                    // появления) — берём свежий из того же ответа, отдельного запроса нет
+                    if (data.task.title) {
+                        openBtn.querySelector('.recent-task-title').textContent = data.task.title;
+                    }
                 })
                 .catch(() => {
                     openBtn.querySelector('.recent-task-percent').textContent = '';
