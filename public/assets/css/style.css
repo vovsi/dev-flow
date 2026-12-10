@@ -696,20 +696,26 @@ body {
 }
 
 /* Кнопки блока справа от плиток — актуализация и выбор показателей (карандаш) — столбиком:
-   в ряд они отняли бы у плиток ещё ~30px, а в окне 500×500 их там три. Размер поджат так,
-   чтобы столбик не был выше плитки с подписью в две строки */
+   в ряд они отняли бы у плиток ещё ~30px, а в окне 500×500 их там три.
+   contain: size — столбик не участвует в высоте ряда: иначе плитки (38px с подписью в одну
+   строку) растягивались бы под него. Высоту он берёт у ряда (stretch), а кнопки центрируются
+   в ней, на пару пикселей выступая за плитку, если та в одну строку */
 .dashboard-tools {
     flex: none;
-    align-self: center;
+    align-self: stretch;
+    contain: size;
+    width: 20px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    justify-content: center;
+    gap: 2px;
 }
 
 .dashboard-tool {
     position: relative;
-    width: 24px;
-    height: 24px;
+    flex: none;
+    width: 20px;
+    height: 20px;
     border-radius: 50%;
     border: 1px solid var(--surface-border);
     background: var(--surface);

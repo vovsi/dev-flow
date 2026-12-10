@@ -191,13 +191,13 @@ $assetVersion = static function (string $relativePath): string {
                 </div>
                 <div class="dashboard-tools">
                     <button type="button" id="dashboard-refresh" class="dashboard-tool" aria-label="Обновить показатели">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M20 11a8 8 0 1 0-2.3 5.7"/>
                             <path d="M20 5v6h-6"/>
                         </svg>
                     </button>
                     <button type="button" id="dashboard-edit" class="dashboard-tool" aria-label="Выбрать показатели" data-tooltip="Выбрать показатели">
-                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                             <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
                             <path d="m15 5 4 4"/>
                         </svg>
