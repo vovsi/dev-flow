@@ -30,6 +30,9 @@ final class LlmClient implements LlmClientInterface
                 'model' => $this->model,
                 'system_prompt' => $systemPrompt,
                 'input' => $input,
+                // Задачи тут на пару строк, а reasoning-модели (qwen3.5 и т.п.) перед ответом
+                // генерируют сотни токенов рассуждений: перевод цитаты шёл ~1 мин и упирался в таймаут
+                'reasoning' => 'off',
             ], JSON_UNESCAPED_UNICODE),
             CURLOPT_TIMEOUT => 60,
         ]);
