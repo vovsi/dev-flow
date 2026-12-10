@@ -15,6 +15,12 @@ use DateTimeImmutable;
  */
 final class DashboardService
 {
+    // Ключи показателей в ответе metrics() — по ним же фронт прячет показатели, выключенные
+    // пользователем карандашом в дашборде (их список приходит в $hidden)
+    public const METRIC_STALE_PULL_REQUESTS = 'stale_pull_requests';
+    public const METRIC_STALE_BLOCKED = 'stale_blocked';
+    public const METRIC_CODE_REVIEW = 'code_review';
+
     /**
      * @param list<string> $pullRequestStatuses   Статусы стадии PR (Pull request, Code Review…):
      *                                            «зависание» считается по всей группе
@@ -66,27 +72,58 @@ final class DashboardService
     }
 
     /**
+     * Показатели, которые вообще можно показать при текущем конфиге: выключенные в
+     * [dashboard].show_blocked или без [atlassian].code_reviewer_field сюда не попадают —
+     * их нельзя и включить карандашом в дашборде.
+     *
+     * @return list<string>
+     */
+    public static function availableMetrics(): array
+    {
+        $keys = [self::METRIC_STALE_PULL_REQUESTS];
+        if (Config::dashboardShowBlocked()) {
+            $keys[] = self::METRIC_STALE_BLOCKED;
+        }
+        if (Config::atlassianCodeReviewerField() !== null) {
+            $keys[] = self::METRIC_CODE_REVIEW;
+        }
+
+        return $keys;
+    }
+
+    /**
+     * @param list<string> $hidden Показатели, скрытые пользователем в дашборде: их нет в
+     *                             ответе, и запросов за ними в Jira тоже нет
      * @return array<string, array{count: int, hours?: int, status?: string, statuses?: list<string>, non_working_weekdays?: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}>
      */
-    public function metrics(): array
+    public function metrics(array $hidden = []): array
     {
+        $shown = static fn (string $key): bool => !in_array($key, $hidden, true);
+        $metrics = [];
+
         // Таймзона пользователя Jira, а не сервера: в ней JQL трактует дату порога, а
         // контейнер живёт в UTC и на границах суток давал бы сдвиг. Читается один раз на все
-        // показатели — иначе каждый дёргал бы /myself за одним и тем же значением
-        $now = new DateTimeImmutable('now', $this->jiraSync->getUserTimeZone());
+        // показатели — иначе каждый дёргал бы /myself за одним и тем же значением; и только
+        // если показатель с порогом вообще нужен
+        $now = null;
+        $userNow = function () use (&$now): DateTimeImmutable {
+            return $now ??= new DateTimeImmutable('now', $this->jiraSync->getUserTimeZone());
+        };
 
-        $metrics = [
-            'stale_pull_requests' => $this->stuckInStatus($now, $this->pullRequestStatuses, $this->stalePullRequestHours),
-        ];
+        if ($shown(self::METRIC_STALE_PULL_REQUESTS)) {
+            $metrics[self::METRIC_STALE_PULL_REQUESTS] =
+                $this->stuckInStatus($userNow(), $this->pullRequestStatuses, $this->stalePullRequestHours);
+        }
 
         // Выключен в [dashboard].show_blocked — показателя нет в ответе, фронт прячет его плитку
-        if ($this->showBlocked) {
-            $metrics['stale_blocked'] = $this->stuckInStatus($now, [$this->blockedStatus], $this->staleBlockedHours);
+        if ($this->showBlocked && $shown(self::METRIC_STALE_BLOCKED)) {
+            $metrics[self::METRIC_STALE_BLOCKED] =
+                $this->stuckInStatus($userNow(), [$this->blockedStatus], $this->staleBlockedHours);
         }
 
         // Поле Code Reviewer не задано — показателя нет в ответе вовсе, фронт прячет его плитку
-        if ($this->codeReviewerField !== null) {
-            $metrics['code_review'] = $this->awaitingMyReview();
+        if ($this->codeReviewerField !== null && $shown(self::METRIC_CODE_REVIEW)) {
+            $metrics[self::METRIC_CODE_REVIEW] = $this->awaitingMyReview();
         }
 
         return $metrics;

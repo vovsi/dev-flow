@@ -1,6 +1,7 @@
 <?php
 
 use App\Config;
+use App\DashboardService;
 use App\JiraDescriptionService;
 
 require_once __DIR__ . '/../src/bootstrap.php';
@@ -33,8 +34,7 @@ try {
     $reviewDocLinks = Config::reviewDocLinks();
     $checklistStrictOrder = Config::checklistStrictOrder();
     $claudeCodeMode = Config::claudeCodeMode();
-    $dashboardShowBlocked = Config::dashboardShowBlocked();
-    $dashboardShowCodeReview = Config::atlassianCodeReviewerField() !== null;
+    $dashboardMetrics = DashboardService::availableMetrics();
 } catch (\Throwable $e) {
     $githubReviewers = [];
     $workTime = Config::WORK_TIME_DEFAULTS;
@@ -43,8 +43,7 @@ try {
     $reviewDocLinks = [];
     $checklistStrictOrder = Config::CHECKLIST_STRICT_ORDER_DEFAULT;
     $claudeCodeMode = Config::CLAUDE_CODE_MODE_DEFAULT;
-    $dashboardShowBlocked = Config::DASHBOARD_SHOW_BLOCKED_DEFAULT;
-    $dashboardShowCodeReview = false;
+    $dashboardMetrics = [DashboardService::METRIC_STALE_PULL_REQUESTS];
 }
 
 // Флаги кодирования конфига для inline-скрипта (см. window.DEVFLOW_CONFIG в конце страницы)
@@ -172,28 +171,38 @@ $assetVersion = static function (string $relativePath): string {
 
             <!-- Дашборд показателей по Jira (api/dashboard.php). Клик по показателю открывает
                  список задач за числом, кнопка справа — актуализация данных. Плитки показателей,
-                 выключенных конфигом, скрыты сразу: иначе их скелетон мелькал бы до ответа API -->
+                 выключенных конфигом, скрыты сразу: иначе их скелетон мелькал бы до ответа API.
+                 Карандаш под ней — выбор, какие из доступных показателей показывать -->
             <div id="dashboard" class="dashboard hidden loading">
                 <div class="dashboard-metrics">
                     <button type="button" id="metric-stale-pr" class="metric metric--blue">
                         <span class="metric-value" id="metric-stale-pr-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-stale-pr-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
-                    <button type="button" id="metric-stale-blocked" class="metric metric--orange<?= $dashboardShowBlocked ? '' : ' hidden' ?>">
+                    <button type="button" id="metric-stale-blocked" class="metric metric--orange<?= in_array(DashboardService::METRIC_STALE_BLOCKED, $dashboardMetrics, true) ? '' : ' hidden' ?>">
                         <span class="metric-value" id="metric-stale-blocked-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-stale-blocked-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
-                    <button type="button" id="metric-code-review" class="metric metric--green<?= $dashboardShowCodeReview ? '' : ' hidden' ?>">
+                    <button type="button" id="metric-code-review" class="metric metric--green<?= in_array(DashboardService::METRIC_CODE_REVIEW, $dashboardMetrics, true) ? '' : ' hidden' ?>">
                         <span class="metric-value" id="metric-code-review-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-code-review-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
+                    <div id="dashboard-empty" class="dashboard-empty hidden">Все показатели скрыты</div>
                 </div>
-                <button type="button" id="dashboard-refresh" class="dashboard-refresh" aria-label="Обновить показатели">
-                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M20 11a8 8 0 1 0-2.3 5.7"/>
-                        <path d="M20 5v6h-6"/>
-                    </svg>
-                </button>
+                <div class="dashboard-tools">
+                    <button type="button" id="dashboard-refresh" class="dashboard-tool" aria-label="Обновить показатели">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M20 11a8 8 0 1 0-2.3 5.7"/>
+                            <path d="M20 5v6h-6"/>
+                        </svg>
+                    </button>
+                    <button type="button" id="dashboard-edit" class="dashboard-tool" aria-label="Выбрать показатели" data-tooltip="Выбрать показатели">
+                        <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M17 3a2.85 2.85 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
+                            <path d="m15 5 4 4"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <div class="link-input-row">
@@ -303,6 +312,8 @@ $assetVersion = static function (string $relativePath): string {
         reviewSkipMigrationRepos: <?= json_encode($reviewSkipMigrationRepos, JSON_ENCODE_FLAGS) ?>,
         reviewDocLinks: <?= json_encode($reviewDocLinks, JSON_ENCODE_FLAGS | JSON_FORCE_OBJECT) ?>,
         checklistStrictOrder: <?= json_encode($checklistStrictOrder, JSON_ENCODE_FLAGS) ?>,
+        // Показатели дашборда, доступные при текущем конфиге, — только их можно включить карандашом
+        dashboardMetrics: <?= json_encode($dashboardMetrics, JSON_ENCODE_FLAGS) ?>,
         // Шаблон блока секций описания задачи — из того же PHP-кода, который пишет его в Jira,
         // чтобы у фронта не завёлся второй, разъезжающийся с ним список секций
         jiraDescriptionTemplate: <?= json_encode(JiraDescriptionService::template(), JSON_ENCODE_FLAGS) ?>

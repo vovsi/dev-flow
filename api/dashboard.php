@@ -12,13 +12,18 @@ use App\TaskSnoozeRepository;
  * @OA\Post(
  *     path="/dashboard",
  *     summary="Get dashboard metrics.",
- *     description="Read-only endpoint that returns numeric dashboard metrics: issues assigned to the current user stuck in the Pull request status and in the Blocked status for longer than their thresholds in working hours — days off from [worktime].non_working_days are skipped — and issues in the Code Review status where the current user is the Code Reviewer (only when [atlassian].code_reviewer_field is set), with the task list behind every number.",
+ *     description="Read-only endpoint that returns numeric dashboard metrics: issues assigned to the current user stuck in the Pull request status and in the Blocked status for longer than their thresholds in working hours — days off from [worktime].non_working_days are skipped — and issues in the Code Review status where the current user is the Code Reviewer (only when [atlassian].code_reviewer_field is set), with the task list behind every number. Metrics listed in hidden are skipped and not requested from Jira.",
  *     @OA\RequestBody(
  *         required=false,
- *         description="No parameters",
+ *         description="Request data",
  *         @OA\MediaType(
  *             mediaType="application/json",
- *             @OA\Schema(type="object", example={})
+ *             @OA\Schema(
+ *                 type="object",
+ *                 example={
+ *                     "hidden": {"stale_blocked"}
+ *                 }
+ *             )
  *         )
  *     ),
  *     @OA\Response(
@@ -74,7 +79,8 @@ use App\TaskSnoozeRepository;
  */
 
 // Read-only показатели дашборда на экране ввода ссылки. Задачу не трогает, поэтому идёт
-// мимо TaskService — как api/calc_earnings.php.
+// мимо TaskService — как api/calc_earnings.php. hidden — показатели, скрытые пользователем
+// карандашом в дашборде: за ними в Jira не ходим.
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(['error' => 'Метод не поддерживается'], 405);
@@ -86,7 +92,7 @@ if ($dashboard === null) {
 }
 
 try {
-    $metrics = $dashboard->metrics();
+    $metrics = $dashboard->metrics(array_values(array_filter((array) (readJsonInput()['hidden'] ?? []), 'is_string')));
 } catch (\Throwable $e) {
     respond(['error' => $e->getMessage()], 502);
 }

@@ -186,6 +186,13 @@ hover it to see how long ago they were fetched. Like the "time logged today" ind
 refresh on their own whenever you come back to the window (at most once a minute), so a PR merged
 in another tab doesn't keep counting.
 
+The **pencil** under the refresh button ("Выбрать показатели", *choose metrics*) opens a list of
+the tiles available with your config, each with a switch: turn a tile off and it disappears from
+the dashboard (and is no longer fetched from Jira), turn it back on and it is loaded right away.
+The choice is kept in this browser (`localStorage`). Tiles disabled in the config
+(`[dashboard].show_blocked = 0`, no `code_reviewer_field`) are not in that list at all. Hidden
+tiles don't light the red dot described below.
+
 While a task is open the dashboard itself is off-screen, so a **red dot appears on the back arrow**
 (top-left, "Другая задача") whenever any dashboard metric is above zero. It follows the background
 refresh: the dot shows up (or goes away) as soon as the numbers change, without leaving the task.
@@ -708,7 +715,7 @@ fails to write, and everything else keeps working.
 | Secrets are not exposed | `curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/config/params.ini` | `404` — the router serves nothing but `public/` and `api/` |
 | Jira | Paste a link to a real task | The task key shows up on top, the checklist renders; the "time logged today" indicator appears in the top left |
 | Jira (token) | `curl -s -u "email:token" "https://your-domain.atlassian.net/rest/api/2/myself"` | JSON with your account, not a `401` |
-| The dashboard | Look above the "task link" field | Tiles with numbers — the blue "Зависшие PR > 24 ч", the orange "Blocked > 24 ч" and (with `code_reviewer_field` set) the green "Code Review"; clicking any opens its task list |
+| The dashboard | Look above the "task link" field | Tiles with numbers — the blue "Зависшие PR > 24 ч", the orange "Blocked > 24 ч" and (with `code_reviewer_field` set) the green "Code Review"; clicking any opens its task list. The pencil next to them hides or shows tiles; if all are hidden, "Все показатели скрыты" (all metrics hidden) is shown instead |
 | The dashboard alert dot | Open a task while a metric is above zero | A small red dot on the back arrow in the top-left corner |
 | The LLM | Reach "Создать ветку в Git" → "Сгенерировать" | A branch name lands in the field |
 | GitHub CLI | `gh auth status` | `Logged in to github.com` |

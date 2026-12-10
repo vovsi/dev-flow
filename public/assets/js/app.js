@@ -303,6 +303,8 @@
     const recentTasksListEl = document.getElementById('recent-tasks-list');
     const dashboardEl = document.getElementById('dashboard');
     const dashboardRefreshBtn = document.getElementById('dashboard-refresh');
+    const dashboardEditBtn = document.getElementById('dashboard-edit');
+    const dashboardEmptyEl = document.getElementById('dashboard-empty');
     const taskIdLabel = document.getElementById('task-id-label');
     const taskTitleLabel = document.getElementById('task-title');
     const changeTaskBtn = document.getElementById('change-task-btn');
@@ -3048,12 +3050,16 @@
      * Форма ответа у всех общая (count/tasks), поэтому рендер, скелетон и модалка со
      * списком задач тоже общие; различаются id элементов, подписи, подсказка и текст пустого
      * списка. Новый показатель = ещё одна запись здесь плюс плитка в public/index.php, править
-     * код ниже не требуется. Показателя нет в ответе (не настроен) — его плитка скрывается.
+     * код ниже не требуется. Показателя нет в ответе (не настроен или скрыт карандашом) —
+     * его плитка скрывается.
      */
     const DASHBOARD_METRICS = [
         {
             key: 'stale_pull_requests',
             id: 'metric-stale-pr',
+            // Название в модалке выбора показателей (карандаш) — подпись плитки там не годится:
+            // она зависит от данных, которых у выключенного показателя нет
+            name: 'Зависшие PR',
             // Подпись зависит от порога часов — он приходит с сервера, на фронте не зашит
             label: (metric) => `Зависшие PR > ${metric.hours} ч`,
             tooltip: stuckTooltip,
@@ -3064,6 +3070,7 @@
         {
             key: 'stale_blocked',
             id: 'metric-stale-blocked',
+            name: 'Зависшие Blocked',
             label: (metric) => `Blocked > ${metric.hours} ч`,
             tooltip: stuckTooltip,
             emptyText: stuckEmptyText,
@@ -3073,6 +3080,7 @@
         {
             key: 'code_review',
             id: 'metric-code-review',
+            name: 'Code Review',
             label: () => 'Code Review',
             tooltip: (metric) => `Задачи в статусе «${metric.status}», где вы — Code Reviewer`,
             emptyText: (metric) => `Нет задач в статусе «${metric.status}», где вы — Code Reviewer.`,
@@ -3101,6 +3109,36 @@
 
     let dashboardLoadedAt = 0;
     let dashboardLoading = false;
+    /** Показатель включили карандашом, пока шёл запрос без него, — перезапросить по окончании */
+    let dashboardReloadQueued = false;
+
+    /** Показатели, доступные при текущем конфиге (DashboardService::availableMetrics()) —
+     * только их можно включить карандашом */
+    const DASHBOARD_AVAILABLE = (window.DEVFLOW_CONFIG && window.DEVFLOW_CONFIG.dashboardMetrics) || [];
+    const DASHBOARD_HIDDEN_STORAGE_KEY = 'devflow_dashboard_hidden';
+
+    /** Ключи показателей, скрытых пользователем карандашом. Это вид конкретного браузера, а
+     * не данные задач, поэтому localStorage, а не БД (как и тема) */
+    function hiddenDashboardMetrics() {
+        try {
+            const keys = JSON.parse(localStorage.getItem(DASHBOARD_HIDDEN_STORAGE_KEY) || '[]');
+            return Array.isArray(keys) ? keys : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function isMetricShown(view) {
+        return DASHBOARD_AVAILABLE.includes(view.key) && !hiddenDashboardMetrics().includes(view.key);
+    }
+
+    /** Все показатели скрыты — вместо плиток подпись, а кнопка актуализации не нужна: карандаш
+     * остаётся, чтобы показатели можно было вернуть */
+    function renderDashboardEmpty() {
+        const allHidden = !DASHBOARD_METRICS.some(isMetricShown);
+        dashboardEmptyEl.classList.toggle('hidden', !allHidden);
+        dashboardRefreshBtn.classList.toggle('hidden', allHidden);
+    }
 
     /** Короткие названия дней недели по номеру ISO-8601 (1 = Пн) — для подписи нерабочих дней */
     const WEEKDAY_SHORT = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
@@ -3120,19 +3158,19 @@
     /**
      * Красная точка на кнопке возврата к экрану ввода ссылки: внутри задачи дашборд не виден,
      * а показатели обновляются в фоне — иначе о ненулевом показателе никак не узнать, не выйдя
-     * из задачи. Считается по всем показателям ответа (у каждого есть `count`), поэтому новый
-     * показатель попадает в точку сам, без правок здесь.
+     * из задачи. Считается по всем полученным показателям (у каждого есть `count`), поэтому
+     * новый показатель попадает в точку сам, без правок здесь, а скрытый карандашом — нет.
      */
-    function updateDashboardAlert(data) {
-        const hasAlert = Object.values(data || {})
-            .some((metric) => metric && Number(metric.count) > 0);
+    function updateDashboardAlert() {
+        const hasAlert = DASHBOARD_METRICS
+            .some((view) => view.data && Number(view.data.count) > 0);
         changeTaskBtn.classList.toggle('has-alert', hasAlert);
     }
 
     function applyDashboard(data) {
         dashboardLoadedAt = Date.now();
         dashboardEl.classList.remove('loading');
-        updateDashboardAlert(data);
+        renderDashboardEmpty();
 
         DASHBOARD_METRICS.forEach((view) => {
             view.data = data[view.key] || null;
@@ -3145,6 +3183,7 @@
             view.labelEl.textContent = view.label(view.data);
             view.el.dataset.tooltip = view.tooltip(view.data);
         });
+        updateDashboardAlert();
     }
 
     /**
@@ -3154,19 +3193,93 @@
      */
     async function loadDashboard() {
         if (dashboardLoading) return;
-        dashboardLoading = true;
         dashboardEl.classList.remove('hidden');
+        // Скрыты все показатели — в Jira идти не за чем, блок остаётся ради карандаша
+        if (!DASHBOARD_METRICS.some(isMetricShown)) {
+            applyDashboard({});
+            return;
+        }
+        dashboardLoading = true;
         setButtonLoading(dashboardRefreshBtn, true);
         try {
-            applyDashboard(await apiCall('../api/dashboard.php', {}));
+            // Скрытые карандашом показатели сервер не считает — лишних запросов в Jira нет
+            applyDashboard(await apiCall('../api/dashboard.php', { hidden: hiddenDashboardMetrics() }));
         } catch (e) {
             dashboardEl.classList.add('hidden');
-            updateDashboardAlert(null);
+            DASHBOARD_METRICS.forEach((view) => { view.data = null; });
+            updateDashboardAlert();
         } finally {
             setButtonLoading(dashboardRefreshBtn, false);
             dashboardLoading = false;
+            if (dashboardReloadQueued) {
+                dashboardReloadQueued = false;
+                loadDashboard();
+            }
         }
     }
+
+    /**
+     * Показать/скрыть показатель (тумблер в модалке карандаша). Скрытие — сразу, без запроса:
+     * плитка просто прячется. Включение — плитка встаёт со скелетоном и дашборд перезапрашивается
+     * (данных выключенного показателя у фронта нет: сервер его не считал).
+     */
+    function setMetricShown(view, shown) {
+        const hidden = hiddenDashboardMetrics().filter((key) => key !== view.key);
+        if (!shown) hidden.push(view.key);
+        localStorage.setItem(DASHBOARD_HIDDEN_STORAGE_KEY, JSON.stringify(hidden));
+
+        view.data = null;
+        delete view.el.dataset.tooltip;
+        view.el.classList.toggle('hidden', !shown);
+        renderDashboardEmpty();
+        updateDashboardAlert();
+        if (!shown) return;
+
+        view.valueEl.innerHTML = skeletonHtml();
+        view.labelEl.innerHTML = skeletonHtml();
+        if (dashboardLoading) {
+            dashboardReloadQueued = true;
+        } else {
+            loadDashboard();
+        }
+    }
+
+    /** Модалка карандаша: по тумблеру на каждый доступный при текущем конфиге показатель,
+     * изменения применяются сразу */
+    function openDashboardEditor() {
+        const views = DASHBOARD_METRICS.filter((view) => DASHBOARD_AVAILABLE.includes(view.key));
+        const rows = views.map((view) => {
+            // Цвет точки — тот же класс-цвет, что у плитки (.metric--blue и т.п.), не дублируем
+            const colorClass = Array.from(view.el.classList).find((cls) => cls.startsWith('metric--')) || '';
+            return `
+                <label class="dashboard-editor-row">
+                    <span class="dashboard-editor-dot ${colorClass}"></span>
+                    <span class="dashboard-editor-name">${escapeHtml(view.name)}</span>
+                    <span class="toggle-switch">
+                        <input type="checkbox" data-metric="${escapeHtml(view.key)}"${isMetricShown(view) ? ' checked' : ''}>
+                        <span class="toggle-track"><span class="toggle-thumb"></span></span>
+                    </span>
+                </label>`;
+        }).join('');
+
+        showModal('Показатели дашборда', `<div class="dashboard-editor">${rows}</div>`, [
+            { label: 'Готово', primary: true },
+        ], (body) => {
+            body.querySelectorAll('input[data-metric]').forEach((input) => {
+                const view = views.find((item) => item.key === input.dataset.metric);
+                input.addEventListener('change', () => setMetricShown(view, input.checked));
+            });
+        });
+    }
+
+    dashboardEditBtn.addEventListener('click', openDashboardEditor);
+
+    // Плитки скрытых карандашом показателей прячем ещё до первого ответа — иначе их скелетон
+    // мелькал бы, пока Jira отвечает (тот же приём, что у выключенных конфигом в index.php)
+    DASHBOARD_METRICS.forEach((view) => {
+        if (!isMetricShown(view)) view.el.classList.add('hidden');
+    });
+    renderDashboardEmpty();
 
     /** Возврат к окну — тот же приём и тот же троттлинг, что у индикатора времени: PR
      * ревьювят и мерджат в другой вкладке, поэтому показатели к возвращению уже устарели */
@@ -3314,9 +3427,7 @@
                     const snoozed = (view.data.snoozed || []).concat(snoozedTask ? [snoozedTask] : []);
                     view.data = { ...view.data, tasks, snoozed, count: tasks.length };
                     view.valueEl.textContent = String(tasks.length);
-                    updateDashboardAlert(Object.fromEntries(
-                        DASHBOARD_METRICS.map((metric) => [metric.key, metric.data])
-                    ));
+                    updateDashboardAlert();
                     modalTitleEl.textContent = metricModalTitle(view);
 
                     // Список отложенных свёрнут — строка ждёт в нём скрытой; раскрыт — сразу видна

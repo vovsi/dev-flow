@@ -695,13 +695,21 @@ body {
     line-height: 1.25;
 }
 
-/* Кнопка актуализации показателей — по размеру совпадает с кружками у индикатора времени */
-.dashboard-refresh {
-    position: relative;
+/* Кнопки блока справа от плиток — актуализация и выбор показателей (карандаш) — столбиком:
+   в ряд они отняли бы у плиток ещё ~30px, а в окне 500×500 их там три. Размер поджат так,
+   чтобы столбик не был выше плитки с подписью в две строки */
+.dashboard-tools {
     flex: none;
     align-self: center;
-    width: 30px;
-    height: 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.dashboard-tool {
+    position: relative;
+    width: 24px;
+    height: 24px;
     border-radius: 50%;
     border: 1px solid var(--surface-border);
     background: var(--surface);
@@ -713,9 +721,54 @@ body {
     transition: color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.dashboard-refresh:hover {
+.dashboard-tool:hover {
     color: var(--accent);
-    box-shadow: 0 0 0 4px var(--accent-soft);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* Пользователь скрыл карандашом все показатели — на месте плиток подпись, а карандаш
+   остаётся, чтобы их можно было вернуть */
+.dashboard-empty {
+    flex: 1;
+    align-self: center;
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+/* Модалка выбора показателей: строка = цветная точка + название + тумблер */
+.dashboard-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    text-align: left;
+}
+
+.dashboard-editor-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    font-size: 14px;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.dashboard-editor-row:hover {
+    background: var(--accent-soft);
+}
+
+.dashboard-editor-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--metric-color);
+}
+
+.dashboard-editor-name {
+    flex: 1;
+    min-width: 0;
 }
 
 .input {
