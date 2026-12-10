@@ -32,6 +32,7 @@ try {
     $reviewSkipMigrationRepos = Config::reviewSkipMigrationRepos();
     $reviewDocLinks = Config::reviewDocLinks();
     $checklistStrictOrder = Config::checklistStrictOrder();
+    $claudeCodeMode = Config::claudeCodeMode();
 } catch (\Throwable $e) {
     $githubReviewers = [];
     $workTime = Config::WORK_TIME_DEFAULTS;
@@ -39,6 +40,7 @@ try {
     $reviewSkipMigrationRepos = [];
     $reviewDocLinks = [];
     $checklistStrictOrder = Config::CHECKLIST_STRICT_ORDER_DEFAULT;
+    $claudeCodeMode = Config::CLAUDE_CODE_MODE_DEFAULT;
 }
 
 // Флаги кодирования конфига для inline-скрипта (см. window.DEVFLOW_CONFIG в конце страницы)
@@ -109,6 +111,17 @@ $assetVersion = static function (string $relativePath): string {
     </button>
 </div>
 
+<!-- Создать задачу в Jira: копирует команду скилла Claude Code (слева от шестерёнки), только в
+     режиме Claude Code — [mode].claude_code_skill_mode. Видна только на экране ввода ссылки:
+     hidden снимает showLinkScreen() -->
+<?php if ($claudeCodeMode): ?>
+<button type="button" id="create-task-btn" class="icon-btn create-task-btn hidden" data-tooltip="Создать задачу (/create-task)" aria-label="Скопировать команду создания задачи">
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M12 5v14M5 12h14"/>
+    </svg>
+</button>
+<?php endif; ?>
+
 <!-- Иконка настроек -->
 <button id="settings-btn" class="icon-btn settings-btn" data-tooltip="Настройки" aria-label="Настройки">
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7">
@@ -123,6 +136,7 @@ $assetVersion = static function (string $relativePath): string {
 <div id="theme-popover" class="popover popover--theme hidden">
     <button class="theme-option" data-theme="light">Светлая</button>
     <button class="theme-option" data-theme="dark">Тёмная</button>
+    <button class="theme-option" data-theme="system">Системная</button>
     <!-- Показывается, когда api/get_claude_settings.php ответил available=true. Ряд выбора
          канала появляется только если каналов больше одного (Telegram доступен лишь с
          заполненными telegram_* в [claude]) -->

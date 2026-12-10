@@ -6,6 +6,7 @@ require_once __DIR__ . '/_bootstrap.php';
 
 use App\DashboardService;
 use App\TaskRepository;
+use App\TaskSnoozeRepository;
 
 /**
  * @OA\Post(
@@ -51,6 +52,7 @@ use App\TaskRepository;
  *              @OA\Property(property="code_review", type="object",
  *                  @OA\Property(property="count", type="integer", example=2),
  *                  @OA\Property(property="status", type="string", example="Code Review"),
+ *                  @OA\Property(property="snooze_hours", type="integer", example=3),
  *                  @OA\Property(property="tasks", type="array", @OA\Items(
  *                      @OA\Property(property="task_id", type="string", example="PROJ-125"),
  *                      @OA\Property(property="title", type="string", example="Add subscription cancel reason"),
@@ -78,7 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     respond(['error' => 'Метод не поддерживается'], 405);
 }
 
-$dashboard = DashboardService::createFromConfig(new TaskRepository($pdo));
+$dashboard = DashboardService::createFromConfig(new TaskRepository($pdo), new TaskSnoozeRepository($pdo));
 if ($dashboard === null) {
     respond(['error' => 'Интеграция с Jira не настроена — заполните config/params.ini'], 422);
 }

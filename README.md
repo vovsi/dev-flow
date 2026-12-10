@@ -156,8 +156,13 @@ Per-task flags live in a row of chips right under the task key, not in the setti
 "Claude Skill" and "Ждёт выливки" chips described above are there, and clicking one takes effect
 right away.
 
+On the link screen, the "+" button left of the gear copies the `/create-task` Claude Code skill command to the
+clipboard — paste it into Claude Code to file a new Jira ticket. It is shown only when
+`[mode] claude_code_skill_mode = 1` is set in `config/params.ini`.
+
 The gear icon in the top right opens the settings popover, which holds only app-wide settings —
-the theme switch (Светлая/Тёмная) and a "Claude" section with a "Уведомления" *(notifications)*
+the theme switch (Светлая/Тёмная/Системная — *light/dark/system*; "Системная" is the default
+and follows the macOS appearance live) and a "Claude" section with a "Уведомления" *(notifications)*
 toggle that turns Claude Code desktop's notification hooks on and off, plus a macOS/Telegram
 picker for how those notifications are delivered
 (see [10. Claude Code notifications](#10-claude-code-notifications--claude)).
@@ -170,7 +175,7 @@ longer than its threshold from `[dashboard]`; the third counts tasks waiting for
 |---|---|
 | "Зависшие PR > 24 ч" *(stuck PRs)*, blue | the Pull request status (`pull_request_status`) |
 | "Blocked > 24 ч", orange | the Blocked status (`blocked_status`) |
-| "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set. Each task in its list has a "/task-code-review" button that copies `/review-jira-task <task link>` for the Claude Code skill, and a "Заметка для себя…" (note to self) field — a private note per task, saved to the local database as you type |
+| "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set. Each task in its list has a "/task-code-review" button that copies `/review-jira-task <task link>` for the Claude Code skill, a "/task-code-review-msg" button that copies `/task-code-review-msg <task link>` (the skill that drafts the "review passed, please merge" Slack message), a "Заметка для себя…" (note to self) field — a private note per task, saved to the local database as you type — and an alarm-clock icon "Отложить" (snooze) that hides the task from the tile and the list for `[dashboard].code_review_snooze_hours` hours (3 by default); snoozed tasks are still reachable via the grey "Отложенные (N)" (snoozed) label under the list, which expands them (dimmed) below the list and collapses them back |
 
 **Days off don't count** — a PR moved on Friday at 17:00 only becomes "stuck" on Monday at 17:00,
 not on Saturday (the weekdays to skip live in `[worktime].non_working_days`). Click a tile to get
@@ -588,9 +593,18 @@ link screen.
 [dashboard]
 stale_pull_request_hours = 24
 stale_blocked_hours = 24
+code_review_snooze_hours = 3
+show_blocked = 1
 ```
 
-Optional — 24 by default for both. Each metric has its own threshold: a blocked task and a
+`show_blocked` — set to `0` to hide the orange "Blocked" tile entirely (the app then doesn't
+query Jira for it either). Optional — shown by default.
+
+`code_review_snooze_hours` — for how many hours (plain clock hours, not working hours) the
+"Отложить" (snooze) icon in the "Code Review" task list hides a task from that tile. Optional — 3
+by default.
+
+The two thresholds are optional — 24 by default for both. Each metric has its own threshold: a blocked task and a
 hanging PR are different kinds of waiting. Only working hours count: the weekdays from
 `[worktime].non_working_days` are skipped entirely. The numbers are also what the tile labels
 show ("Зависшие PR > 24 ч", "Blocked > 24 ч"), so changing them here changes the interface too.
@@ -711,6 +725,7 @@ PHP logs when running under Docker: `docker compose logs -f app`.
 | `[git]`, `[templates]`, `[docs]` | The `Rebase …` entries, project names and documentation links inside the copied texts | The texts are copied without those pieces |
 | `[checklist]`, `[worktime]`, `[dashboard]`, `[salary]`, `[currency]`, `[services]` | Nothing — the defaults kick in (the checklist stays strictly ordered) | Everything |
 | `[claude]` | Telegram disappears from the notification channel picker | The "Claude" section itself, with macOS system notifications |
+| `[mode]` | The "+" button that copies `/create-task` | Everything else |
 | No `params.ini` at all | Every integration | The checklist, the branch, copying texts, the progress bar |
 
 ## Troubleshooting

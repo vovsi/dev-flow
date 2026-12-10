@@ -31,6 +31,9 @@ final class DashboardService
         private readonly array $nonWorkingWeekdays = [],
         private readonly ?string $codeReviewerField = null,
         private readonly string $codeReviewStatus = 'Code Review',
+        private readonly ?TaskSnoozeRepository $snoozes = null,
+        private readonly int $codeReviewSnoozeHours = Config::CODE_REVIEW_SNOOZE_HOURS_DEFAULT,
+        private readonly bool $showBlocked = Config::DASHBOARD_SHOW_BLOCKED_DEFAULT,
     ) {
     }
 
@@ -38,7 +41,7 @@ final class DashboardService
      * Интеграция с Jira опциональна (как и у JiraSyncService) — без настроенного
      * config/params.ini возвращает null, а не бросает исключение.
      */
-    public static function createFromConfig(TaskRepository $tasks): ?self
+    public static function createFromConfig(TaskRepository $tasks, TaskSnoozeRepository $snoozes): ?self
     {
         $jiraSync = JiraSyncService::createFromConfig($tasks);
         if ($jiraSync === null) {
@@ -55,7 +58,10 @@ final class DashboardService
             Config::staleBlockedHours(),
             Config::nonWorkingWeekdays(),
             Config::atlassianCodeReviewerField(),
-            Config::atlassianCodeReviewStatus()
+            Config::atlassianCodeReviewStatus(),
+            $snoozes,
+            Config::codeReviewSnoozeHours(),
+            Config::dashboardShowBlocked()
         );
     }
 
@@ -71,8 +77,12 @@ final class DashboardService
 
         $metrics = [
             'stale_pull_requests' => $this->stuckInStatus($now, $this->pullRequestStatus, $this->stalePullRequestHours),
-            'stale_blocked' => $this->stuckInStatus($now, $this->blockedStatus, $this->staleBlockedHours),
         ];
+
+        // Выключен в [dashboard].show_blocked — показателя нет в ответе, фронт прячет его плитку
+        if ($this->showBlocked) {
+            $metrics['stale_blocked'] = $this->stuckInStatus($now, $this->blockedStatus, $this->staleBlockedHours);
+        }
 
         // Поле Code Reviewer не задано — показателя нет в ответе вовсе, фронт прячет его плитку
         if ($this->codeReviewerField !== null) {
@@ -85,18 +95,30 @@ final class DashboardService
     /**
      * Задачи, где я указан ревьюером и которые сейчас в статусе Code Review. Порога нет —
      * ревью нужно сделать, сколько бы задача ни висела, поэтому и форма ответа без
-     * hours/non_working_weekdays.
+     * hours/non_working_weekdays. Отложенные кнопкой «Отложить» задачи не считаются, пока не
+     * истёк их срок, — они уходят отдельным списком snoozed (фронт показывает их по запросу
+     * под основным списком); snooze_hours уходит фронту для подсказки кнопки.
      *
-     * @return array{count: int, status: string, tasks: list<array{task_id: string, title: string, status: string, link: string}>}
+     * @return array{count: int, status: string, snooze_hours: int, tasks: list<array{task_id: string, title: string, status: string, link: string}>, snoozed: list<array{task_id: string, title: string, status: string, link: string}>}
      */
     private function awaitingMyReview(): array
     {
         $tasks = $this->jiraSync->getIssuesAwaitingReview((string) $this->codeReviewerField, $this->codeReviewStatus);
+        $snoozedTasks = [];
+
+        if ($this->snoozes !== null) {
+            $snoozedKeys = array_flip($this->snoozes->activeKeys(time()));
+            $isSnoozed = static fn (array $task): bool => isset($snoozedKeys[$task['task_id']]);
+            $snoozedTasks = array_values(array_filter($tasks, $isSnoozed));
+            $tasks = array_values(array_filter($tasks, static fn (array $task): bool => !$isSnoozed($task)));
+        }
 
         return [
             'count' => count($tasks),
             'status' => $this->codeReviewStatus,
+            'snooze_hours' => $this->codeReviewSnoozeHours,
             'tasks' => $tasks,
+            'snoozed' => $snoozedTasks,
         ];
     }
 

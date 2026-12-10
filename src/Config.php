@@ -33,11 +33,21 @@ final class Config
     /** Показ пункта «Указать Story Points» по умолчанию (см. checklistShowStoryPoints()) — включён */
     public const CHECKLIST_SHOW_STORY_POINTS_DEFAULT = true;
 
+    /** Режим Claude Code по умолчанию (см. claudeCodeMode()) — выключен: скиллы Claude Code
+     * есть не у всех, кнопка их команды без них бесполезна */
+    public const CLAUDE_CODE_MODE_DEFAULT = false;
+
     /** Порог показателя «зависшие PR» по умолчанию, часов (см. stalePullRequestHours()) */
     public const STALE_PULL_REQUEST_HOURS_DEFAULT = 24;
 
     /** Порог показателя «зависшие Blocked» по умолчанию, часов (см. staleBlockedHours()) */
     public const STALE_BLOCKED_HOURS_DEFAULT = 24;
+
+    /** Показ показателя дашборда «Blocked» по умолчанию (см. dashboardShowBlocked()) — включён */
+    public const DASHBOARD_SHOW_BLOCKED_DEFAULT = true;
+
+    /** На сколько часов откладывается задача из списка Code Review по умолчанию (см. codeReviewSnoozeHours()) */
+    public const CODE_REVIEW_SNOOZE_HOURS_DEFAULT = 3;
 
     /**
      * Значения [salary] по умолчанию (см. salaryHourlyRateUsd()). Оклада здесь нет намеренно:
@@ -322,6 +332,26 @@ final class Config
         return $hours > 0 ? $hours : self::STALE_BLOCKED_HOURS_DEFAULT;
     }
 
+    /**
+     * Показывать ли показатель дашборда «Blocked» ([dashboard].show_blocked). Выключен — в
+     * ответе дашборда его нет вовсе (и запроса в Jira за ним тоже), фронт прячет плитку.
+     */
+    public static function dashboardShowBlocked(): bool
+    {
+        return self::flag('dashboard', 'show_blocked', self::DASHBOARD_SHOW_BLOCKED_DEFAULT);
+    }
+
+    /**
+     * На сколько часов (календарных, не рабочих) кнопка «Отложить» убирает задачу из
+     * показателя Code Review. Некорректное значение (не число, ≤ 0) молча заменяется дефолтом.
+     */
+    public static function codeReviewSnoozeHours(): int
+    {
+        $hours = (int) (self::load()['dashboard']['code_review_snooze_hours'] ?? 0);
+
+        return $hours > 0 ? $hours : self::CODE_REVIEW_SNOOZE_HOURS_DEFAULT;
+    }
+
     /** «sat» / «saturday» / «6» → 6 (ISO-8601), непонятное значение → null */
     private static function parseWeekday(string $token): ?int
     {
@@ -442,7 +472,7 @@ final class Config
      */
     public static function checklistStrictOrder(): bool
     {
-        return self::checklistFlag('strict_order', self::CHECKLIST_STRICT_ORDER_DEFAULT);
+        return self::flag('checklist', 'strict_order', self::CHECKLIST_STRICT_ORDER_DEFAULT);
     }
 
     /**
@@ -454,19 +484,29 @@ final class Config
     public static function checklistShowStoryPoints(): bool
     {
         try {
-            return self::checklistFlag('show_story_points', self::CHECKLIST_SHOW_STORY_POINTS_DEFAULT);
+            return self::flag('checklist', 'show_story_points', self::CHECKLIST_SHOW_STORY_POINTS_DEFAULT);
         } catch (RuntimeException) {
             return self::CHECKLIST_SHOW_STORY_POINTS_DEFAULT;
         }
     }
 
     /**
-     * Флаг-переключатель секции [checklist]. Выключается только явным «нулевым» значением —
-     * опечатка в значении не должна молча ломать поведение чек-листа по умолчанию.
+     * Режим Claude Code ([mode].claude_code_skill_mode): включён — в интерфейсе есть кнопки
+     * общих скиллов Claude Code (сейчас «+» → /create-task). Пункты чек-листа задачи он не
+     * трогает — их скрывает per-task флаг tasks.claude_code_skill_mode.
      */
-    private static function checklistFlag(string $key, bool $default): bool
+    public static function claudeCodeMode(): bool
     {
-        $value = trim((string) ((self::load()['checklist'] ?? [])[$key] ?? ''));
+        return self::flag('mode', 'claude_code_skill_mode', self::CLAUDE_CODE_MODE_DEFAULT);
+    }
+
+    /**
+     * Флаг-переключатель (вкл/выкл) в любой секции. Выключается только явным «нулевым»
+     * значением — опечатка в значении не должна молча ломать поведение по умолчанию.
+     */
+    private static function flag(string $section, string $key, bool $default): bool
+    {
+        $value = trim((string) ((self::load()[$section] ?? [])[$key] ?? ''));
         if ($value === '') {
             return $default;
         }

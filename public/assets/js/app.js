@@ -50,6 +50,14 @@
      * проверки задачи (`SKILL_REVIEW_JIRA_COMMAND`) со ссылкой на задачу из строки */
     const TASK_CODE_REVIEW_LABEL = '/task-code-review';
 
+    /** Команда скилла Claude Code, который составляет сообщение в Slack после пройденного ревью
+     * (попросить смержить PR и выполнить выливку); как и проверке, ему нужна ссылка на задачу */
+    const SKILL_REVIEW_MSG_COMMAND = '/task-code-review-msg';
+
+    /** Команда скилла Claude Code, который заводит задачу в Jira по гайдлайнам команды
+     * (кнопка «+» в правом верхнем углу, левее шестерёнки) */
+    const SKILL_CREATE_TASK_COMMAND = '/create-task';
+
     /** Шаблон блока секций описания задачи (пункт `jira_description`) — приходит из того же
      * PHP-кода, который пишет блок в Jira (JiraDescriptionService::template()), чтобы список
      * секций не завёлся на фронте вторым, разъезжающимся с ним, экземпляром */
@@ -310,6 +318,7 @@
     const todayTimeValueEl = document.getElementById('today-time-value');
     const trackTimeBtn = document.getElementById('track-time-btn');
     const todayTasksBtn = document.getElementById('today-tasks-btn');
+    const createTaskBtn = document.getElementById('create-task-btn');
     const settingsBtn = document.getElementById('settings-btn');
     const themePopover = document.getElementById('theme-popover');
     const taskFlagsRow = document.getElementById('task-flags');
@@ -530,6 +539,26 @@
         const url = String(value === null || value === undefined ? '' : value).trim();
 
         return /^https?:\/\//i.test(url) ? url : '';
+    }
+
+    /**
+     * Текст в HTML с кликабельными http(s)-ссылками: всё остальное экранируется, а знаки
+     * препинания в конце ссылки («…/pull/1651.») в адрес не попадают.
+     */
+    function linkifyHtml(text) {
+        const source = String(text === null || text === undefined ? '' : text);
+        const pattern = /https?:\/\/[^\s<>"']+/gi;
+        let html = '';
+        let last = 0;
+        let match;
+        while ((match = pattern.exec(source)) !== null) {
+            const url = match[0].replace(/[.,;:!?)\]]+$/, '');
+            html += escapeHtml(source.slice(last, match.index)) +
+                `<a href="${escapeHtml(safeHttpUrl(url))}" target="_blank" rel="noopener">${escapeHtml(url)}</a>`;
+            last = match.index + url.length;
+            pattern.lastIndex = last;
+        }
+        return html + escapeHtml(source.slice(last));
     }
 
     function prLinkStorageKey() {
@@ -832,25 +861,47 @@
 
     // ==================== Тема оформления ====================
 
-    function applyTheme(theme) {
-        document.documentElement.setAttribute('data-theme', theme);
-        localStorage.setItem('devflow_theme', theme);
+    // «Системная» хранится как есть, а в data-theme уходит уже вычисленная светлая/тёмная —
+    // CSS знает только две темы, а смена оформления macOS ловится слушателем ниже
+    const THEME_SYSTEM = 'system';
+    const systemDarkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+    function savedThemeChoice() {
+        return localStorage.getItem('devflow_theme') || THEME_SYSTEM;
+    }
+
+    function renderTheme(choice) {
+        const resolved = choice === THEME_SYSTEM ? (systemDarkQuery.matches ? 'dark' : 'light') : choice;
+        document.documentElement.setAttribute('data-theme', resolved);
+        themePopover.querySelectorAll('.theme-option').forEach((btn) => {
+            btn.classList.toggle('theme-option--active', btn.dataset.theme === choice);
+        });
+    }
+
+    function applyTheme(choice) {
+        localStorage.setItem('devflow_theme', choice);
+        renderTheme(choice);
     }
 
     function initTheme() {
-        const saved = localStorage.getItem('devflow_theme');
-        if (saved) {
-            applyTheme(saved);
-            return;
-        }
-        const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-        applyTheme(prefersDark ? 'dark' : 'light');
+        renderTheme(savedThemeChoice());
+        systemDarkQuery.addEventListener('change', () => {
+            if (savedThemeChoice() === THEME_SYSTEM) {
+                renderTheme(THEME_SYSTEM);
+            }
+        });
     }
 
     function closePopovers() {
         themePopover.classList.add('hidden');
         gitActionsPopover.classList.add('hidden');
     }
+
+    // Кнопки нет в разметке, если в конфиге выключен режим Claude Code ([mode])
+    createTaskBtn?.addEventListener('click', async () => {
+        await copyText(SKILL_CREATE_TASK_COMMAND);
+        notifyCopied(SKILL_CREATE_TASK_COMMAND);
+    });
 
     settingsBtn.addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1243,6 +1294,7 @@
         renderGitBranch();
         renderChecklist();
         changeTaskBtn.classList.remove('hidden'); // возврат к вводу ссылки есть только внутри задачи
+        createTaskBtn?.classList.add('hidden'); // «+» (/create-task) — только на экране ввода ссылки
         updateTrackTimeAvailability(); // быстрый трек времени доступен только внутри задачи
         renderTaskFlags(); // ряд флагов живёт на экране задачи, значит рисуется вместе с ним
     }
@@ -1265,6 +1317,7 @@
         taskLinkInput.focus();
         renderRecentTasks();
         changeTaskBtn.classList.add('hidden');
+        createTaskBtn?.classList.remove('hidden');
         updateTrackTimeAvailability();
         renderTaskFlags();
     }
@@ -2727,9 +2780,12 @@
     function taskListHtml(tasks, options) {
         const withStatus = !(options && options.withStatus === false);
         const withTime = !(options && options.withTime === false);
-        const copyAction = options && options.copyAction;
+        // copyActions — кнопки копирования команды скилла со ссылкой на задачу строки
+        const copyActions = (options && options.copyActions) || [];
         // notes — карта «ключ задачи → заметка»; передана — у каждой строки поле личной заметки
         const notes = options && options.notes;
+        // snoozeHours — у каждой строки иконка «Отложить» на это число часов
+        const snoozeHours = options && options.snoozeHours;
         return '<div class="today-tasks-list">' +
             tasks
                 .map((task) => {
@@ -2741,27 +2797,44 @@
                         (withStatus ? `<span class="today-task-status">${escapeHtml(task.status || '')}</span>` : '') +
                         (withTime ? `<span class="today-task-time">${escapeHtml(formatDuration(task.seconds))}</span>` : '') +
                         '</a>';
-                    if (!copyAction && !notes) return link;
+                    if (copyActions.length === 0 && !notes && !snoozeHours) return link;
                     // Кнопка и поле не могут лежать внутри <a> (вложенные интерактивные элементы) —
                     // поэтому строка оборачивается, кнопка встаёт поверх неё справа сверху,
                     // а поле заметки — под ссылкой в той же карточке
-                    const copyHtml = copyAction
-                        ? '<button type="button" class="today-task-copy" data-copy-command="' +
-                            escapeHtml(`${copyAction.command} ${safeHttpUrl(task.link)}`.trim()) + '">' +
+                    const copyHtml = copyActions
+                        .map((action) => '<button type="button" class="today-task-copy" data-copy-command="' +
+                            escapeHtml(`${action.command} ${safeHttpUrl(task.link)}`.trim()) + '">' +
                             '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" ' +
                             'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                             '<rect x="9" y="9" width="12" height="12" rx="2"/>' +
                             '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>' +
-                            escapeHtml(copyAction.label) + '</button>'
+                            escapeHtml(action.label) + '</button>')
+                        .join('');
+                    const snoozeHtml = snoozeHours
+                        ? '<button type="button" class="today-task-snooze" ' +
+                            `data-snooze-key="${escapeHtml(task.task_id)}" ` +
+                            `data-tooltip="Отложить на ${snoozeHours} ч" ` +
+                            `aria-label="Отложить ${escapeHtml(task.task_id)} на ${snoozeHours} ч">` +
+                            '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" ' +
+                            'stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                            '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5"/>' +
+                            '<path d="M5 3 2 6"/><path d="m22 6-3-3"/></svg></button>'
                         : '';
+                    // Кнопки строки — одной группой справа сверху, чтобы не считать отступы друг от друга
+                    const actionsHtml = copyHtml || snoozeHtml
+                        ? `<div class="today-task-actions">${snoozeHtml}${copyHtml}</div>`
+                        : '';
+                    // Рядом с полем — просмотр заметки с кликабельными ссылками: внутри textarea
+                    // ссылку не сделать кликабельной, поэтому вне фокуса показывается он
                     const noteHtml = notes
                         ? '<textarea class="today-task-note" rows="1" placeholder="Заметка для себя…" ' +
                             `aria-label="Заметка по задаче ${escapeHtml(task.task_id)}" ` +
                             `data-note-key="${escapeHtml(task.task_id)}">` +
-                            escapeHtml(notes[task.task_id] || '') + '</textarea>'
+                            escapeHtml(notes[task.task_id] || '') + '</textarea>' +
+                            '<div class="today-task-note today-task-note-view" hidden></div>'
                         : '';
                     return `<div class="today-task-row${notes ? ' today-task-row--note' : ''}">` +
-                        link + copyHtml + noteHtml + '</div>';
+                        link + actionsHtml + noteHtml + '</div>';
                 })
                 .join('') +
             '</div>';
@@ -2779,6 +2852,21 @@
         containerEl.querySelectorAll('[data-note-key]').forEach((field) => {
             let saved = field.value;
             let timer = null;
+            const view = field.nextElementSibling;
+            // Непустая заметка вне фокуса — просмотр со ссылками, пустая — само поле с плейсхолдером
+            const showView = () => {
+                const hasText = field.value.trim() !== '';
+                view.innerHTML = hasText ? linkifyHtml(field.value) : '';
+                view.hidden = !hasText;
+                field.hidden = hasText;
+            };
+            view.addEventListener('click', (event) => {
+                if (event.target.closest('a')) return;
+                view.hidden = true;
+                field.hidden = false;
+                autosize();
+                field.focus();
+            });
             const autosize = () => {
                 field.style.height = 'auto';
                 field.style.height = `${field.scrollHeight}px`;
@@ -2799,7 +2887,11 @@
                 clearTimeout(timer);
                 timer = setTimeout(save, TASK_NOTE_SAVE_DELAY_MS);
             });
-            field.addEventListener('blur', save);
+            field.addEventListener('blur', () => {
+                save();
+                showView();
+            });
+            showView();
             // Высота считается после показа модалки — у скрытого поля scrollHeight нулевой
             requestAnimationFrame(autosize);
         });
@@ -2971,10 +3063,16 @@
             emptyText: (metric) => `Нет задач в статусе «${metric.status}», где вы — Code Reviewer.`,
             modalTitle: 'Ждут моего ревью',
             modalIcon: '👀',
-            // Ревью чужой задачи делает тот же скилл, что и проверку своей
-            copyAction: { label: TASK_CODE_REVIEW_LABEL, command: SKILL_REVIEW_JIRA_COMMAND },
+            // Ревью чужой задачи делает тот же скилл, что и проверку своей; сообщение
+            // «ревью пройдено, смержите» — отдельный скилл
+            copyActions: [
+                { label: TASK_CODE_REVIEW_LABEL, command: SKILL_REVIEW_JIRA_COMMAND },
+                { label: SKILL_REVIEW_MSG_COMMAND, command: SKILL_REVIEW_MSG_COMMAND },
+            ],
             // Заметки по ходу ревью чужой задачи — хранятся в БД по Jira-ключу
             withNotes: true,
+            // Иконка «Отложить» у строки — срок ([dashboard].code_review_snooze_hours) приходит в ответе
+            withSnooze: true,
         },
     ].map((view) => ({
         ...view,
@@ -3078,38 +3176,149 @@
         view.el.addEventListener('click', async () => {
             if (!view.data) return;
             const tasks = view.data.tasks || [];
+            const snoozed = view.withSnooze ? (view.data.snoozed || []) : [];
 
             // Заметки лежат в SQLite — запрос быстрый, поэтому ждём его до показа модалки, чтобы
-            // поля не появились пустыми и не заполнились рывком. Ошибка — поля пустые, но рабочие
+            // поля не появились пустыми и не заполнились рывком. Ошибка — поля пустые, но рабочие.
+            // Берутся сразу и для отложенных — их список раскрывается уже без запросов
             let notes;
-            if (view.withNotes && tasks.length > 0) {
-                notes = await apiCall('../api/get_task_notes.php', { task_keys: tasks.map((task) => task.task_id) })
+            const noteKeys = tasks.concat(snoozed).map((task) => task.task_id);
+            if (view.withNotes && noteKeys.length > 0) {
+                notes = await apiCall('../api/get_task_notes.php', { task_keys: noteKeys })
                     .then((data) => data.notes || {})
                     .catch(() => ({}));
             }
 
+            const listOptions = {
+                withStatus: false,
+                withTime: false,
+                copyActions: view.copyActions,
+                notes,
+            };
+            // Пустой список рисуется текстом, но блок отложенных под ним остаётся — поэтому
+            // основной список и отложенные лежат в разных контейнерах
             const bodyHtml = '<div class="today-tasks-modal">' +
+                '<div data-active-tasks>' +
                 (tasks.length === 0
                     ? `<p class="today-tasks-empty">${escapeHtml(view.emptyText(view.data))}</p>`
-                    : taskListHtml(tasks, { withStatus: false, withTime: false, copyAction: view.copyAction, notes })) +
+                    : taskListHtml(tasks, {
+                        ...listOptions,
+                        snoozeHours: view.withSnooze ? view.data.snooze_hours : 0,
+                    })) +
+                '</div>' +
+                (view.withSnooze
+                    ? '<button type="button" class="today-tasks-snoozed-btn" data-snoozed-toggle hidden></button>' +
+                        '<div class="today-tasks-list" data-snoozed-list hidden></div>'
+                    : '') +
                 '</div>';
 
-            const title = tasks.length === 0
-                ? `${view.modalTitle} ${view.modalIcon}`
-                : `${view.modalTitle}: ${tasks.length} ${view.modalIcon}`;
-            await showModal(title, bodyHtml, [{ label: 'Закрыть', primary: true }], (bodyEl) => {
-                // Слушатели на кнопках, а не на bodyEl: тело модалки общее для всех окон,
-                // и делегат на нём накапливался бы с каждым открытием
-                bodyEl.querySelectorAll('[data-copy-command]').forEach((button) => {
-                    button.addEventListener('click', async () => {
-                        await copyText(button.dataset.copyCommand);
-                        notifyCopied(`команда «${button.dataset.copyCommand}»`);
-                    });
-                });
+            await showModal(metricModalTitle(view), bodyHtml, [{ label: 'Закрыть', primary: true }], (bodyEl) => {
+                bindCopyCommands(bodyEl);
                 bindTaskNotes(bodyEl);
+                bindTaskSnooze(bodyEl, view);
+                bindSnoozedTasks(bodyEl, snoozed, listOptions);
             });
         });
     });
+
+    function metricModalTitle(view) {
+        const count = (view.data.tasks || []).length;
+
+        return count === 0
+            ? `${view.modalTitle} ${view.modalIcon}`
+            : `${view.modalTitle}: ${count} ${view.modalIcon}`;
+    }
+
+    /** Кнопки копирования команды у строк списка. Слушатели на кнопках, а не на теле модалки:
+     * тело общее для всех окон, и делегат на нём накапливался бы с каждым открытием */
+    function bindCopyCommands(containerEl) {
+        containerEl.querySelectorAll('[data-copy-command]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                await copyText(button.dataset.copyCommand);
+                notifyCopied(`команда «${button.dataset.copyCommand}»`);
+            });
+        });
+    }
+
+    /** Серая надпись «Отложенные (N)» под списком — заголовок отдельной секции: по клику
+     * раскрывает под собой отложенные задачи (без иконки «Отложить» — они уже отложены) и
+     * сворачивает их обратно. Надпись остаётся на месте, иначе отложенные задачи читались бы
+     * как продолжение основного списка при счётчике в заголовке модалки без них. Строки,
+     * отложенные уже в открытой модалке, переносит сюда bindTaskSnooze() */
+    function bindSnoozedTasks(containerEl, snoozed, listOptions) {
+        const toggle = containerEl.querySelector('[data-snoozed-toggle]');
+        const list = containerEl.querySelector('[data-snoozed-list]');
+        if (!toggle) return;
+
+        let rendered = false;
+        updateSnoozedToggle(containerEl, snoozed.length);
+        toggle.addEventListener('click', () => {
+            if (!rendered && snoozed.length > 0) {
+                const wrapper = document.createElement('div');
+                wrapper.innerHTML = taskListHtml(snoozed, listOptions);
+                const rows = wrapper.firstElementChild;
+                bindCopyCommands(rows);
+                bindTaskNotes(rows);
+                list.prepend(...rows.children);
+            }
+            rendered = true;
+            list.hidden = !list.hidden;
+            updateSnoozedToggle(containerEl, list.children.length);
+            if (!list.hidden) toggle.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        });
+    }
+
+    /** Подпись и видимость надписи «Отложенные (N)»: нет отложенных — нет и надписи */
+    function updateSnoozedToggle(containerEl, count) {
+        const toggle = containerEl.querySelector('[data-snoozed-toggle]');
+        const list = containerEl.querySelector('[data-snoozed-list]');
+        toggle.textContent = `Отложенные (${count}) ${list.hidden ? '▾' : '▴'}`;
+        toggle.hidden = count === 0;
+    }
+
+    /**
+     * Иконки «Отложить» в модалке показателя: задача уходит из списка и счётчика на
+     * [dashboard].code_review_snooze_hours часов (api/snooze_task.php, только SQLite — поэтому
+     * без индикации загрузки). Данные показателя правятся на месте, а не перезапросом Jira:
+     * так плитка, красная точка и заголовок модалки обновляются сразу. Сама строка переезжает
+     * в список отложенных — вместе с недосохранённой заметкой в поле.
+     */
+    function bindTaskSnooze(containerEl, view) {
+        containerEl.querySelectorAll('[data-snooze-key]').forEach((button) => {
+            button.addEventListener('click', async () => {
+                const taskKey = button.dataset.snoozeKey;
+                button.disabled = true;
+                try {
+                    const data = await apiCall('../api/snooze_task.php', { task_key: taskKey });
+                    hideTooltip();
+                    const row = button.closest('.today-task-row');
+                    button.remove();
+
+                    const snoozedTask = (view.data.tasks || []).find((task) => task.task_id === taskKey);
+                    const tasks = (view.data.tasks || []).filter((task) => task.task_id !== taskKey);
+                    const snoozed = (view.data.snoozed || []).concat(snoozedTask ? [snoozedTask] : []);
+                    view.data = { ...view.data, tasks, snoozed, count: tasks.length };
+                    view.valueEl.textContent = String(tasks.length);
+                    updateDashboardAlert(Object.fromEntries(
+                        DASHBOARD_METRICS.map((metric) => [metric.key, metric.data])
+                    ));
+                    modalTitleEl.textContent = metricModalTitle(view);
+
+                    // Список отложенных свёрнут — строка ждёт в нём скрытой; раскрыт — сразу видна
+                    containerEl.querySelector('[data-snoozed-list]').append(row);
+                    updateSnoozedToggle(containerEl, snoozed.length);
+                    if (tasks.length === 0) {
+                        containerEl.querySelector('[data-active-tasks]').innerHTML =
+                            `<p class="today-tasks-empty">${escapeHtml(view.emptyText(view.data))}</p>`;
+                    }
+                    showToast(`${taskKey} отложена на ${data.hours} ч`);
+                } catch (e) {
+                    button.disabled = false;
+                    showToast(e.message || 'Не удалось отложить задачу');
+                }
+            });
+        });
+    }
 
     // ==================== Инициализация ====================
 

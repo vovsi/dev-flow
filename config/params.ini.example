@@ -46,6 +46,14 @@ rebase_targets = "API3:main, Adminka:dev"
 strict_order = 1
 show_story_points = 1
 
+; Режим Claude Code для всего приложения.
+; claude_code_skill_mode = 1 — в правом верхнем углу (левее шестерёнки) есть кнопка «+», которая
+;   копирует команду скилла /create-task (завести задачу в Jira скиллом Claude Code).
+; claude_code_skill_mode = 0 или не задано — кнопки нет.
+; Пункты чек-листа этот ключ не скрывает — это делает чип «Claude Skill» у каждой задачи.
+[mode]
+claude_code_skill_mode = 0
+
 ; Специфичные для команды куски текстов, которые не должны быть зашиты в код.
 ; review_skip_migration_repos — репозитории, где миграции не выполняются: перечисляются в
 ;   промпте Claude-ревью как исключение («не проверяй миграции»). Не задано — блока в промпте нет.
@@ -129,9 +137,16 @@ non_working_days = "sat, sun"
 ; В обоих считаются только часы рабочих дней: дни из [worktime].non_working_days
 ; пропускаются целиком. Необязательно — по умолчанию 24 (см. Config::STALE_PULL_REQUEST_HOURS_DEFAULT
 ; и Config::STALE_BLOCKED_HOURS_DEFAULT).
+; code_review_snooze_hours — на сколько часов кнопка «Отложить» в списке показателя
+; «Code Review» убирает задачу из счётчика и списка (обычные часы, не рабочие).
+; Необязательно — по умолчанию 3 (см. Config::CODE_REVIEW_SNOOZE_HOURS_DEFAULT).
+; show_blocked — 0, чтобы не показывать плитку «Blocked» вовсе (и не ходить за ней в Jira).
+; Необязательно — по умолчанию 1 (показывать).
 [dashboard]
 stale_pull_request_hours = 24
 stale_blocked_hours = 24
+code_review_snooze_hours = 3
+show_blocked = 1
 
 ; Заработок за день в модалке поздравления (появляется, когда трек времени за день достигает
 ; [worktime].daily_hours) — оклад в USD/месяц делится на условное число рабочих часов в месяце

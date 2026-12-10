@@ -65,3 +65,11 @@ CREATE TABLE IF NOT EXISTS task_notes (
     note TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+-- Задачи, отложенные из показателя Code Review дашборда («Отложить»): до snoozed_until
+-- (unix-время) задача не попадает ни в счётчик, ни в список. Ключ — Jira-ключ, по той же
+-- причине, что у task_notes: это чужие задачи, строк tasks у них нет.
+CREATE TABLE IF NOT EXISTS task_snoozes (
+    task_key TEXT PRIMARY KEY,
+    snoozed_until INTEGER NOT NULL
+);

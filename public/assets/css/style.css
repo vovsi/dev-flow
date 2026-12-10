@@ -33,18 +33,18 @@
 }
 
 html[data-theme="dark"] {
-    --bg-from: #1c1d21;
-    --bg-to: #0e0f12;
-    --surface: rgba(40, 40, 44, 0.6);
-    --surface-solid: #2c2c2e;
-    --surface-border: rgba(255, 255, 255, 0.08);
+    --bg-from: #2b2d34;
+    --bg-to: #1a1b20;
+    --surface: rgba(62, 63, 70, 0.62);
+    --surface-solid: #3a3a3f;
+    --surface-border: rgba(255, 255, 255, 0.12);
     --text-primary: #f2f2f7;
-    --text-secondary: rgba(235, 235, 245, 0.6);
-    --text-tertiary: rgba(235, 235, 245, 0.38);
-    --checkbox-border: rgba(235, 235, 245, 0.32);
-    --shadow: 0 20px 60px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.3);
-    --divider: rgba(235, 235, 245, 0.1);
-    --tooltip-bg: rgba(58, 58, 62, 0.88);
+    --text-secondary: rgba(235, 235, 245, 0.8);
+    --text-tertiary: rgba(235, 235, 245, 0.58);
+    --checkbox-border: rgba(235, 235, 245, 0.45);
+    --shadow: 0 20px 60px rgba(0, 0, 0, 0.35), 0 2px 8px rgba(0, 0, 0, 0.22);
+    --divider: rgba(235, 235, 245, 0.14);
+    --tooltip-bg: rgba(72, 72, 78, 0.92);
     --warning: #ff9f0a;
     --danger: #ff6b60;
     --danger-soft: rgba(255, 107, 96, 0.16);
@@ -322,6 +322,16 @@ body {
     transform: rotate(20deg);
 }
 
+/* Кнопка «+» — вторая в правом верхнем углу, левее шестерёнки (14 + 30 + 6 зазора);
+   поворот при наведении — жест шестерёнки, плюсу он не подходит */
+.create-task-btn {
+    right: 50px;
+}
+
+.create-task-btn:hover {
+    transform: scale(1.08);
+}
+
 .popover {
     background: var(--surface);
     backdrop-filter: blur(24px) saturate(180%);
@@ -369,6 +379,13 @@ body {
 .theme-option:hover,
 .git-action-option:hover {
     background: var(--accent-soft);
+}
+
+/* Выбранная тема — акцентным цветом: с режимом «Системная» по виду окна уже не понять,
+   какой пункт выбран */
+.theme-option--active {
+    color: var(--accent);
+    font-weight: 600;
 }
 
 .git-action-option--danger {
@@ -1131,6 +1148,51 @@ html[data-theme="dark"] .modal:has(.worktime) {
     max-height: none;
 }
 
+/* «Отложенные (N)» под списком показателя Code Review — серая надпись, а не кнопка: это
+   второстепенное действие, оно не должно спорить со строками задач. Раскрытые отложенные
+   задачи идут вторым списком с тем же шагом, что и строки основного */
+.today-tasks-snoozed-btn {
+    flex: none;
+    align-self: flex-start;
+    margin-top: 12px;
+    padding: 2px 0;
+    border: none;
+    background: none;
+    color: var(--text-secondary);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.today-tasks-snoozed-btn:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
+}
+
+/* Не сжимать: у .today-tasks-list overflow-y: auto, и во flex-колонке модалки он ужимался до
+   обрезанной полосы — прокручивать должно тело модалки целиком, а не каждый список */
+.today-tasks-modal [data-snoozed-list] {
+    flex: none;
+    margin-top: 6px;
+}
+
+/* Отложенные приглушены — видно, что они вне счётчика; при наведении и правке заметки
+   возвращают полный цвет, иначе читать и писать в них было бы неудобно */
+.today-tasks-modal [data-snoozed-list] .today-task-row {
+    opacity: 0.6;
+    transition: opacity 0.15s ease;
+}
+
+.today-tasks-modal [data-snoozed-list] .today-task-row:hover,
+.today-tasks-modal [data-snoozed-list] .today-task-row:focus-within {
+    opacity: 1;
+}
+
+/* .today-tasks-list задаёт display: flex и перебивает атрибут hidden */
+.today-tasks-modal [data-snoozed-list][hidden] {
+    display: none;
+}
+
 .modal:has(.today-tasks-modal) .modal-actions {
     justify-content: flex-end;
 }
@@ -1321,7 +1383,7 @@ html[data-theme="dark"] .modal:has(.congrats-modal) {
     background: var(--accent-soft);
 }
 
-/* Строка списка с кнопкой действия (taskListHtml с copyAction): кнопка лежит поверх
+/* Строка списка с кнопкой действия (taskListHtml с copyActions): кнопка лежит поверх
    строки-ссылки справа сверху — в ряду с ключом задачи, где место свободно (тайтл
    переносится на свою строку). Отдельной колонкой она отняла бы ширину у тайтла в 500×500 */
 .today-task-row {
@@ -1358,6 +1420,27 @@ html[data-theme="dark"] .modal:has(.congrats-modal) {
     transition: border-color 0.12s ease, background 0.12s ease;
 }
 
+/* Просмотр заметки (вне фокуса): тот же вид, что у поля, но ссылки кликабельны.
+   Клик мимо ссылки возвращает поле для правки */
+.today-task-note-view {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    cursor: text;
+}
+
+.today-task-note-view a {
+    color: var(--accent);
+    text-decoration: none;
+}
+
+.today-task-note-view a:hover {
+    text-decoration: underline;
+}
+
+.today-task-note[hidden] {
+    display: none;
+}
+
 .today-task-note::placeholder {
     color: var(--text-secondary);
 }
@@ -1368,11 +1451,47 @@ html[data-theme="dark"] .modal:has(.congrats-modal) {
     background: var(--surface);
 }
 
-.today-task-copy {
+/* Кнопки строки (копирование команды, «Отложить») — одной группой поверх строки справа
+   сверху: по центру строки с ключом задачи и с тем же отступом справа, что у самой строки */
+.today-task-actions {
     position: absolute;
-    /* по центру строки с ключом задачи и с тем же отступом справа, что у самой строки */
     top: 7px;
     right: 12px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.today-task-snooze {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: rgba(127, 127, 127, 0.14);
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+}
+
+.today-task-snooze:hover {
+    background: var(--warning);
+    color: #fff;
+}
+
+.today-task-snooze:active {
+    transform: scale(0.92);
+}
+
+.today-task-snooze:disabled {
+    opacity: 0.5;
+    pointer-events: none;
+}
+
+.today-task-copy {
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -1818,6 +1937,36 @@ html[data-theme="dark"] .checklist-item:hover {
 .checklist-item.loading .checkbox,
 .checklist-item.loading .item-title {
     opacity: 0.4;
+}
+
+/* На тёмном фоне 0.4 превращал заблокированные пункты в нечитаемый серый — держим их светлее */
+html[data-theme="dark"] .checklist-item.locked .checkbox,
+html[data-theme="dark"] .checklist-item.locked .item-title,
+html[data-theme="dark"] .checklist-item.locked .service-icon {
+    opacity: 0.6;
+}
+
+/* Тёмная тема: стеклянные кнопки верхнего ряда, описание задачи и выключенный чип флага
+   на тёмном фоне читались тёмно-серыми — даём им светлую заливку и почти белый текст */
+html[data-theme="dark"] .back-btn,
+html[data-theme="dark"] .today-time:not(.today-time--met),
+html[data-theme="dark"] .track-time-btn,
+html[data-theme="dark"] .icon-btn,
+html[data-theme="dark"] .task-flag:not(.task-flag--on) {
+    background: rgba(95, 96, 105, 0.6);
+    border-color: rgba(255, 255, 255, 0.18);
+}
+
+html[data-theme="dark"] .back-btn,
+html[data-theme="dark"] .today-time:not(.today-time--met),
+html[data-theme="dark"] .icon-btn,
+html[data-theme="dark"] .task-flag:not(.task-flag--on),
+html[data-theme="dark"] .task-title {
+    color: var(--text-primary);
+}
+
+html[data-theme="dark"] .task-flag:not(.task-flag--on) .task-flag-dot {
+    background: var(--text-secondary);
 }
 
 .checklist-item.locked:hover {

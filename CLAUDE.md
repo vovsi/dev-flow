@@ -91,6 +91,7 @@ src/
                              ленивый статический кэш, тот же приём, что у Database::connection())
   TaskRepository.php       — CRUD по таблице tasks + разбор ссылки на задачу (Repository)
   TaskNoteRepository.php   — личные заметки по Jira-ключу задачи, таблица task_notes (Repository)
+  TaskSnoozeRepository.php — отложенные из показателя Code Review задачи, таблица task_snoozes (Repository)
   ChecklistRepository.php  — CRUD/бизнес-правила по checklist и task_checklist (Repository)
   TaskService.php          — оркестрация «найти-или-создать задачу + подготовить чек-лист»,
                              фасад над Jira-интеграцией (JiraSyncService)
@@ -143,6 +144,7 @@ api/
   dashboard.php              — POST: read-only показатели дашборда (зависшие PR)
   get_task_notes.php         — POST: read-only личные заметки по списку Jira-ключей
   save_task_note.php         — POST: сохранить личную заметку по Jira-ключу (пустая — удалить)
+  snooze_task.php            — POST: отложить задачу из показателя Code Review на N часов
   today_time_spent.php       — POST: read-only затреканное сегодня время по всем задачам
   today_time_spent_breakdown.php — POST: read-only затреканное сегодня время по задачам (список)
   get_time_spent.php         — POST: read-only уже затреканное время по одной задаче
@@ -282,6 +284,7 @@ tasks(id, task_link UNIQUE, task_id, title, description, story_points_set, in_do
 checklist(id, code UNIQUE, title, sort_order)
 task_checklist(id, task_id, checklist_id, is_done, UNIQUE(task_id, checklist_id))
 task_notes(task_key PRIMARY KEY, note, updated_at)
+task_snoozes(task_key PRIMARY KEY, snoozed_until)
 ```
 
 - `tasks.task_link` / `tasks.task_id` — по ним ищется существующая задача (`TaskRepository::findByLinkOrTaskId`).
@@ -319,6 +322,10 @@ task_notes(task_key PRIMARY KEY, note, updated_at)
   `tasks` нет (заводить им строку `tasks` значило бы создать «задачу» с чек-листом). Пустая
   заметка удаляется, а не хранится пустой строкой. Удаление задачи (`delete_task.php`)
   заметку не трогает.
+- `task_snoozes` — задачи, отложенные иконкой «Отложить» в модалке показателя Code Review
+  (`TaskSnoozeRepository`), ключ — Jira-ключ по той же причине, что у `task_notes`.
+  `snoozed_until` — unix-время; пока оно в будущем, `DashboardService::awaitingMyReview()`
+  выкидывает задачу из счётчика и списка. Истёкшие записи удаляются при следующем откладывании.
 
 Курс валют для расчёта заработка (`ExchangeRateClient`) кэшируется не в SQLite, а в отдельном
 файле `storage/exchange_rate_cache.json` (`{rate, fetched_at}`, TTL 6 часов) — это не часть
@@ -368,6 +375,14 @@ task_notes(task_key PRIMARY KEY, note, updated_at)
   висящий PR — разные по смыслу ожидания. Некорректное значение (не число, ≤ 0) молча
   заменяется дефолтом. Новый числовой показатель со своим порогом — ещё один ключ этой секции,
   а не константа в `DashboardService`.
+  `code_review_snooze_hours` (`Config::codeReviewSnoozeHours()`, дефолт
+  `Config::CODE_REVIEW_SNOOZE_HOURS_DEFAULT` = 3) — на сколько **календарных** часов иконка
+  «Отложить» убирает задачу из показателя Code Review; уходит фронту в ответе дашборда
+  (`code_review.snooze_hours`) для подсказки кнопки.
+  `show_blocked` (`Config::dashboardShowBlocked()`, дефолт
+  `Config::DASHBOARD_SHOW_BLOCKED_DEFAULT` = `true`): `0` — показателя «Blocked» нет в ответе
+  `DashboardService::metrics()` (и запроса за ним в Jira тоже), фронт прячет плитку тем же
+  правилом, что у неотданного `code_review`.
 - **`[llm]`** — какая нейронка генерирует тексты. `provider` выбирает провайдера:
   `anthropic` — Claude (`anthropic_api_key` обязателен, `anthropic_model` необязателен,
   по умолчанию `Config::LLM_ANTHROPIC_MODEL_DEFAULT` = `claude-haiku-4-5` — задачи тут на пару
@@ -402,7 +417,7 @@ task_notes(task_key PRIMARY KEY, note, updated_at)
   `show_story_points` (`Config::checklistShowStoryPoints()`, дефолт
   `Config::CHECKLIST_SHOW_STORY_POINTS_DEFAULT` = `true`): `0` — пункт `story_points` скрыт
   безусловно (команда не ставит Story Points), выключается тем же «нулевым» значением, разбор у
-  обоих ключей общий — `Config::checklistFlag()`. В отличие от `strict_order` правило бэкендовое:
+  обоих ключей общий — `Config::flag()` (тот же хелпер у `[dashboard].show_blocked`). В отличие от `strict_order` правило бэкендовое:
   фильтр в SQL `ChecklistRepository::getStatusesForTask()` (условие скрытия `story_points` при
   выключенном ключе — `1 = 1` вместо `t.story_points_set = 1`), отметки в `task_checklist`
   остаются. Геттер **не бросает** при отсутствии `params.ini`, а отдаёт дефолт — его читает
@@ -430,6 +445,13 @@ task_notes(task_key PRIMARY KEY, note, updated_at)
 - **`[services]`** — адреса внешних сервисов без ключей: `exchange_rate_url` (курс валют,
   база USD) и `quotes_url` (случайная цитата); дефолты — `Config::SERVICE_URL_DEFAULTS`.
   Сервисы с токенами живут в своих секциях (`[atlassian]`, `[llm]`) и сюда не переезжают.
+
+- **`[mode]`** — `claude_code_skill_mode` (`Config::claudeCodeMode()`, дефолт
+  `Config::CLAUDE_CODE_MODE_DEFAULT` = `false`, разбор — `Config::flag()`): режим Claude Code для
+  всего приложения — пока включён, в правом верхнем углу есть кнопка «+», копирующая
+  `/create-task`. **Пункты чек-листа этот ключ не скрывает** — это делает per-task флаг
+  `tasks.claude_code_skill_mode` (чип «Claude Skill»); раньше ключ отвечал именно за это, теперь
+  он только про кнопки общих скиллов, не привязанных к задаче.
 
 - **`[claude]`** — тумблер «Уведомления» и выбор канала доставки в разделе «Claude» настроек
   приложения (иконка шестерёнки). **Секция целиком необязательна** — каналу
@@ -1081,6 +1103,14 @@ Read-only (`DashboardService::metrics()`): считает числовые по�
 (`TaskNoteRepository`), сервис не нужен — бизнес-логики сверх записи нет. Вызываются модалкой
 показателя Code Review (см. Frontend, дашборд).
 
+### `POST /api/snooze_task.php` — отложить задачу из показателя Code Review
+
+Запрос: `{ "task_key": "PROJ-123" }` → `{ "snoozed_until": 1764590400, "hours": 3 }`. Пишет в
+`task_snoozes` срок «сейчас + `[dashboard].code_review_snooze_hours`» (повторный вызов продлевает
+срок), 422 — не передан `task_key`. Только SQLite (`TaskSnoozeRepository`), сервис не нужен.
+Отложенная задача не попадает в `code_review.tasks`/`count` ответа `api/dashboard.php`, пока срок не истёк, —
+она уходит отдельным списком `code_review.snoozed` (та же форма строк).
+
 ### `POST /api/today_time_spent.php` — затреканное сегодня время (по всем задачам)
 
 Запрос: `{ "task_id": 1 }` — `task_id` (`tasks.id`) необязателен, см. правило про задержку
@@ -1512,7 +1542,7 @@ Code и проверяет, есть ли там непустой ключ `hook
   `renderProgress`) читают из `state` и перерисовывают DOM.
 - **Плавающие кнопки верхнего ряда не должны наезжать на контент — правило на будущее.**
   Группа `.today-time-group` слева (кнопка возврата + индикатор времени + кружки трека) и
-  `.icon-btn` настроек справа висят `position: fixed` (`top: 14px`, размер 30px) поверх
+  `.icon-btn` справа (шестерёнка настроек и левее неё «+» `.create-task-btn` на экране ввода ссылки) висят `position: fixed` (`top: 14px`, размер 30px) поверх
   карточки. Место под них резервирует верхний `padding` у `.app` (сейчас `50px` =
   `14 + 30 + 6` зазора) — **меняя `top`/размер этих кнопок, пересчитай отступ**. Второе
   условие того же правила: у `.app` вертикальное центрирование сделано через
@@ -1539,15 +1569,32 @@ Code и проверяет, есть ли там непустой ключ `hook
   показателя нет в ответе — `applyDashboard()` прячет его плитку.
   У Code Review в модалке со списком у каждой строки есть кнопка «/task-code-review» — копирует
   `/review-jira-task <ссылка на задачу>` (`SKILL_REVIEW_JIRA_COMMAND`, ревью чужой задачи делает
-  тот же скилл): поле `copyAction` записи `DASHBOARD_METRICS` → одноимённая опция
-  `taskListHtml()` (строка оборачивается в `.today-task-row`, кнопка `.today-task-copy` поверх неё
-  справа сверху — кнопку нельзя вкладывать в `<a>`). Там же под каждой задачей — поле личной
+  тот же скилл), и рядом «/task-code-review-msg» — копирует `/task-code-review-msg <ссылка на
+  задачу>` (`SKILL_REVIEW_MSG_COMMAND`, скилл сообщения в Slack после пройденного ревью): массив
+  `copyActions` записи `DASHBOARD_METRICS` → одноимённая опция `taskListHtml()` (строка
+  оборачивается в `.today-task-row`, кнопки `.today-task-copy` поверх неё справа сверху — кнопку
+  нельзя вкладывать в `<a>`; новая команда у строки — ещё один элемент массива, в 500×500 к двум
+  текущим третья уже не влезет). Там же под каждой задачей — поле личной
   заметки (`withNotes` записи → опция `notes` у `taskListHtml()`, карта «ключ → текст»; строка
   становится карточкой `.today-task-row--note`, поле `.today-task-note` растёт по содержимому):
   заметки читаются `api/get_task_notes.php` **до** показа модалки (SQLite, быстро — поля не
   заполняются рывком), сохраняются `bindTaskNotes()` через `api/save_task_note.php` по паузе в
   наборе (`TASK_NOTE_SAVE_DELAY_MS`) и на `blur`, без кнопки «Сохранить» и без индикации
-  загрузки (только SQLite); ошибка — тост. Порог,
+  загрузки (только SQLite); ошибка — тост. Непустая заметка вне фокуса показывается не
+  полем, а блоком просмотра `.today-task-note-view` с кликабельными ссылками (`linkifyHtml()`:
+  в textarea ссылку кликабельной не сделать), клик мимо ссылки возвращает поле для правки.
+  Слева от кнопки копирования — круглая иконка
+  «Отложить» (`withSnooze` записи → опция `snoozeHours` у `taskListHtml()`, кнопки строки
+  лежат одной группой `.today-task-actions`): `bindTaskSnooze()` зовёт `api/snooze_task.php`,
+  убирает строку и правит данные показателя на месте (`view.data`, число на плитке, заголовок
+  модалки, красная точка) — без перезапроса Jira; срок в подсказке — `snooze_hours` из ответа
+  дашборда. Под списком — серая надпись «Отложенные (N)» (`.today-tasks-snoozed-btn`, есть только
+  у записи с `withSnooze`, при N = 0 скрыта) — заголовок секции, а не одноразовая кнопка: клик
+  раскрывает/сворачивает под ней задачи из `code_review.snoozed` (приглушены, без иконки
+  «Отложить», заметки и копирование работают) — `bindSnoozedTasks()`. Список отложенных —
+  `flex: none`, иначе с `overflow-y: auto` он сжимался во flex-колонке модалки до полосы;
+  заметки для них читаются тем же запросом до показа модалки. Строка, отложенная в открытой
+  модалке, не удаляется, а переезжает в список отложенных вместе с полем заметки. Порог,
   название статуса и нерабочие дни приходят с сервера — подпись, подсказка и приписка
   «(Сб, Вс не считаем)» (`daysOffNote()` + `WEEKDAY_SHORT` в `app.js`) собираются из ответа,
   в тексты не зашиты: не заданы нерабочие дни — приписки нет вообще. Плитка показателя
@@ -1701,8 +1748,14 @@ Code и проверяет, есть ли там непустой ключ `hook
   запроса откатывать вид нечего — он и не менялся, показывается только тост. Ряд переносится по
   строкам (`flex-wrap`), в окне 500×500 в строку влезает четыре коротких чипа — подпись нового
   флага держи такой же короткой.
+- Кнопка «+» (`#create-task-btn`, `.icon-btn.create-task-btn`, левее шестерёнки, только на экране
+  ввода ссылки: в разметке стоит `hidden`, его снимает `showLinkScreen()` и возвращает `showTaskScreen()`)
+  копирует команду скилла `/create-task` (`SKILL_CREATE_TASK_COMMAND` в `app.js`) — заводить
+  задачу в Jira скиллом Claude Code; ничего не отмечает и в API не ходит. Рисуется в
+  `public/index.php` только при включённом `[mode].claude_code_skill_mode` (`Config::claudeCodeMode()`,
+  см. «Конфигурация»), поэтому обработчик в `app.js` вешается через `?.`.
 - Попап настроек (`#theme-popover`, открывается иконкой шестерёнки в правом верхнем углу) —
-  выбор темы (Светлая/Тёмная) и раздел «Claude» под разделителем
+  выбор темы (Светлая/Тёмная/Системная) и раздел «Claude» под разделителем
   (`.popover-divider`/`.popover-label`) с тумблером «Уведомления»
   (`#claude-notifications-toggle`, разметка `.toggle-switch` — общий iOS-стиль переключателя,
   новый тумблер заводи через тот же класс) и рядом выбора канала доставки под ним
@@ -1736,7 +1789,10 @@ Code и проверяет, есть ли там непустой ключ `hook
   после подтверждения зовёт `api/clear_git_branch.php` (см. бизнес-правило пункта «Создать ветку
   в Git»), эндпоинт пишет только SQLite, поэтому без индикации загрузки.
 - `localStorage`:
-  - `devflow_theme` — выбранная тема (light/dark);
+  - `devflow_theme` — выбранная тема (`light`/`dark`/`system`; нет ключа — `system`). При
+    `system` в `data-theme` уходит тема из `prefers-color-scheme`, а слушатель `change` у
+    `matchMedia` перекрашивает страницу при смене оформления системы без перезагрузки;
+    выбранный пункт в попапе — `.theme-option--active`;
   - `devflow_day_finished` — дата (`YYYY-MM-DD`), в которую нажали «Закончить бессрочно» в
     модалке трека времени: пока она совпадает с сегодняшней, индикатор затреканного времени
     зелёный независимо от нормы часов (см. бизнес-правило «Закончить бессрочно»);
