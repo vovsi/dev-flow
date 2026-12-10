@@ -382,7 +382,9 @@ task_snoozes(task_key PRIMARY KEY, snoozed_until)
   `show_blocked` (`Config::dashboardShowBlocked()`, дефолт
   `Config::DASHBOARD_SHOW_BLOCKED_DEFAULT` = `true`): `0` — показателя «Blocked» нет в ответе
   `DashboardService::metrics()` (и запроса за ним в Jira тоже), фронт прячет плитку тем же
-  правилом, что у неотданного `code_review`.
+  правилом, что у неотданного `code_review`. Обе плитки (`show_blocked = 0` и не заданный
+  `code_reviewer_field`) `public/index.php` рисует сразу с `hidden` — иначе их скелетон
+  мелькал бы на экране до ответа `api/dashboard.php`.
 - **`[llm]`** — какая нейронка генерирует тексты. `provider` выбирает провайдера:
   `anthropic` — Claude (`anthropic_api_key` обязателен, `anthropic_model` необязателен,
   по умолчанию `Config::LLM_ANTHROPIC_MODEL_DEFAULT` = `claude-haiku-4-5` — задачи тут на пару

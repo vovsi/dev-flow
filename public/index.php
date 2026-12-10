@@ -33,6 +33,8 @@ try {
     $reviewDocLinks = Config::reviewDocLinks();
     $checklistStrictOrder = Config::checklistStrictOrder();
     $claudeCodeMode = Config::claudeCodeMode();
+    $dashboardShowBlocked = Config::dashboardShowBlocked();
+    $dashboardShowCodeReview = Config::atlassianCodeReviewerField() !== null;
 } catch (\Throwable $e) {
     $githubReviewers = [];
     $workTime = Config::WORK_TIME_DEFAULTS;
@@ -41,6 +43,8 @@ try {
     $reviewDocLinks = [];
     $checklistStrictOrder = Config::CHECKLIST_STRICT_ORDER_DEFAULT;
     $claudeCodeMode = Config::CLAUDE_CODE_MODE_DEFAULT;
+    $dashboardShowBlocked = Config::DASHBOARD_SHOW_BLOCKED_DEFAULT;
+    $dashboardShowCodeReview = false;
 }
 
 // Флаги кодирования конфига для inline-скрипта (см. window.DEVFLOW_CONFIG в конце страницы)
@@ -167,18 +171,19 @@ $assetVersion = static function (string $relativePath): string {
             <h1 class="app-title">DevFlow 🐝</h1>
 
             <!-- Дашборд показателей по Jira (api/dashboard.php). Клик по показателю открывает
-                 список задач за числом, кнопка справа — актуализация данных -->
+                 список задач за числом, кнопка справа — актуализация данных. Плитки показателей,
+                 выключенных конфигом, скрыты сразу: иначе их скелетон мелькал бы до ответа API -->
             <div id="dashboard" class="dashboard hidden loading">
                 <div class="dashboard-metrics">
                     <button type="button" id="metric-stale-pr" class="metric metric--blue">
                         <span class="metric-value" id="metric-stale-pr-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-stale-pr-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
-                    <button type="button" id="metric-stale-blocked" class="metric metric--orange">
+                    <button type="button" id="metric-stale-blocked" class="metric metric--orange<?= $dashboardShowBlocked ? '' : ' hidden' ?>">
                         <span class="metric-value" id="metric-stale-blocked-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-stale-blocked-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
-                    <button type="button" id="metric-code-review" class="metric metric--green">
+                    <button type="button" id="metric-code-review" class="metric metric--green<?= $dashboardShowCodeReview ? '' : ' hidden' ?>">
                         <span class="metric-value" id="metric-code-review-value"><span class="skeleton" aria-hidden="true"></span></span>
                         <span class="metric-label" id="metric-code-review-label"><span class="skeleton" aria-hidden="true"></span></span>
                     </button>
