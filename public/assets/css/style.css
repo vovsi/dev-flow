@@ -695,41 +695,56 @@ body {
     line-height: 1.25;
 }
 
-/* Кнопки блока справа от плиток — актуализация и выбор показателей (карандаш) — столбиком:
-   в ряд они отняли бы у плиток ещё ~30px, а в окне 500×500 их там три.
-   contain: size — столбик не участвует в высоте ряда: иначе плитки (38px с подписью в одну
-   строку) растягивались бы под него. Высоту он берёт у ряда (stretch), а кнопки центрируются
-   в ней, на пару пикселей выступая за плитку, если та в одну строку */
+/* Кнопки блока справа от плиток — актуализация и выбор показателей (карандаш) — одна
+   вертикальная капсула-сегмент в духе iOS: две половины через тонкий разделитель. Отдельные
+   кружки в ряд отняли бы у плиток ширину (в окне 500×500 их там три), а столбиком не влезали
+   в высоту плитки нормального размера.
+   contain: size — капсула не участвует в высоте ряда: высоту ей задают плитки (stretch), а не
+   она им, иначе плитки растягивались бы под кнопки */
 .dashboard-tools {
     flex: none;
     align-self: stretch;
     contain: size;
-    width: 20px;
+    width: 30px;
     display: flex;
     flex-direction: column;
-    justify-content: center;
-    gap: 2px;
+    border: 1px solid var(--surface-border);
+    border-radius: 15px;
+    background: var(--surface);
+    overflow: hidden;
 }
 
 .dashboard-tool {
     position: relative;
-    flex: none;
-    width: 20px;
-    height: 20px;
-    border-radius: 50%;
-    border: 1px solid var(--surface-border);
-    background: var(--surface);
+    flex: 1 1 0;
+    min-height: 0;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
     color: var(--text-secondary);
     display: flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: color 0.15s ease, box-shadow 0.15s ease;
+    transition: color 0.15s ease, background 0.15s ease;
+}
+
+/* Разделитель половин — короткий, с отступами от краёв капсулы, и темнее рамки: цвет
+   --surface-border на белой капсуле в светлой теме не виден */
+.dashboard-tool + .dashboard-tool::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 6px;
+    right: 6px;
+    height: 1px;
+    background: color-mix(in srgb, var(--text-secondary) 25%, transparent);
 }
 
 .dashboard-tool:hover {
     color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
+    background: var(--accent-soft);
 }
 
 /* Пользователь скрыл карандашом все показатели — на месте плиток подпись, а карандаш
