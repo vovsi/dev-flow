@@ -381,9 +381,11 @@ final class JiraClient
     }
 
     /**
-     * Задачи, «зависшие» в статусе: сейчас находятся в нём и попали в него раньше момента
-     * $changedBefore. Считаем только свои (assignee = currentUser()) — приложение
-     * персональное, как и остальные обращения к Jira здесь.
+     * Задачи, «зависшие» в группе статусов: сейчас находятся в одном из $statusNames и попали
+     * в группу раньше момента $changedBefore. Группа, а не один статус: у команды PR проходит
+     * подряд несколько статусов (Pull request → Code Review), и переход между ними ожидание
+     * не обнуляет — считается момент входа в группу из статуса вне её. Считаем только свои
+     * (assignee = currentUser()) — приложение персональное, как и остальные обращения к Jira здесь.
      *
      * Порог приходит абсолютным моментом, а не числом часов: относительное «-24h» в JQL не
      * умеет пропускать нерабочие дни, а это бизнес-правило показателя (см. DashboardService).
@@ -394,32 +396,32 @@ final class JiraClient
      * а не из полей updated/statuscategorychangedate: updated меняет любой комментарий,
      * а категория статуса у Doing и Pull request одна и та же, и её дата не обновляется.
      *
-     * JQL «status CHANGED TO ... BEFORE ...» проверяет сам факт перехода в статус когда-либо
-     * до даты-порога, а не то, что *последний* переход произошёл до неё — поэтому задача,
-     * успевшая выйти из статуса и вернуться в него уже после $changedBefore, тоже попадёт в
-     * выборку. Кандидатов из JQL обычно единицы, поэтому по каждому из них дозапрашивается
-     * changelog (`lastTransitionToStatus()`) и отсеиваются те, чей реальный последний переход
-     * в статус случился не раньше $changedBefore — лишнего запроса на каждую задачу пользователя
-     * это не требует, только на уже отфильтрованных JQL кандидатов.
+     * JQL «status CHANGED TO ... BEFORE ...» проверяет лишь факт перехода в статус когда-либо
+     * до даты-порога, а не момент *последнего* входа в группу — поэтому JQL отбирает только
+     * кандидатов, а по каждому из них (их обычно единицы) дозапрашивается changelog
+     * (`lastEntryIntoStatuses()`) и отсеиваются те, кто вошёл в группу не раньше $changedBefore.
      *
+     * @param list<string> $statusNames
      * @return list<array{task_id: string, title: string, status: string, link: string}>
      */
-    public function fetchIssuesStuckInStatus(string $statusName, DateTimeImmutable $changedBefore): array
+    public function fetchIssuesStuckInStatus(array $statusNames, DateTimeImmutable $changedBefore): array
     {
-        $status = str_replace('"', '\\"', $statusName);
+        $quoted = array_map(static fn (string $name): string => '"' . str_replace('"', '\\"', $name) . '"', $statusNames);
+        $before = $changedBefore->format('Y/m/d H:i');
+        $changedTo = array_map(static fn (string $status): string => "status CHANGED TO {$status} BEFORE \"{$before}\"", $quoted);
         $jql = sprintf(
-            'assignee = currentUser() AND status = "%s" AND status CHANGED TO "%s" BEFORE "%s" ORDER BY updated ASC',
-            $status,
-            $status,
-            $changedBefore->format('Y/m/d H:i')
+            'assignee = currentUser() AND status IN (%s) AND (%s) ORDER BY updated ASC',
+            implode(', ', $quoted),
+            implode(' OR ', $changedTo)
         );
 
+        $statusList = '«' . implode('», «', $statusNames) . '»';
         $result = [];
-        foreach ($this->searchIssueList($jql, "при поиске задач, зависших в статусе «{$statusName}»") as $issue) {
-            $lastChangedAt = $this->lastTransitionToStatus($issue['task_id'], $statusName);
-            if ($lastChangedAt !== null && $lastChangedAt->getTimestamp() >= $changedBefore->getTimestamp()) {
-                // Реальный последний переход в статус случился позже порога — задача не зависла,
-                // JQL нашёл её по более старому переходу (см. комментарий метода выше)
+        foreach ($this->searchIssueList($jql, "при поиске задач, зависших в статусе {$statusList}") as $issue) {
+            $enteredAt = $this->lastEntryIntoStatuses($issue['task_id'], $statusNames);
+            if ($enteredAt !== null && $enteredAt->getTimestamp() >= $changedBefore->getTimestamp()) {
+                // Задача вошла в группу статусов позже порога — не зависла, JQL нашёл её по
+                // более старому переходу (см. комментарий метода выше)
                 continue;
             }
 
@@ -496,13 +498,17 @@ final class JiraClient
     }
 
     /**
-     * Момент последнего перехода задачи в статус $statusName по истории изменений.
-     * null — переход не нашёлся в возвращённой истории (не должно случаться для задачи,
+     * Момент последнего входа задачи в группу статусов $statusNames по истории изменений:
+     * переход в статус группы из статуса вне её. Переходы внутри группы (Pull request →
+     * Code Review) момент не сдвигают — ожидание продолжается.
+     * null — вход не нашёлся в возвращённой истории (не должно случаться для задачи,
      * уже отобранной JQL-условием «status CHANGED TO», но не повод ронять показатель).
      *
      * Историй у персональной задачи заведомо меньше 100 — второй страницы не запрашиваем.
+     *
+     * @param list<string> $statusNames
      */
-    private function lastTransitionToStatus(string $taskId, string $statusName): ?DateTimeImmutable
+    private function lastEntryIntoStatuses(string $taskId, array $statusNames): ?DateTimeImmutable
     {
         $data = $this->request(
             'GET',
@@ -512,27 +518,31 @@ final class JiraClient
         );
         $histories = is_array($data['values'] ?? null) ? $data['values'] : [];
 
+        $group = array_map('mb_strtolower', $statusNames);
+        $inGroup = static fn (mixed $status): bool => in_array(mb_strtolower((string) $status), $group, true);
+
         // changelog отдаёт истории в хронологическом порядке — последнее совпадение и есть
-        // самый недавний переход в статус
-        $lastChangedAt = null;
+        // самый недавний вход в группу
+        $enteredAt = null;
         foreach ($histories as $history) {
             $items = is_array($history['items'] ?? null) ? $history['items'] : [];
             foreach ($items as $item) {
                 if (
                     (string) ($item['field'] ?? '') !== 'status'
-                    || strcasecmp((string) ($item['toString'] ?? ''), $statusName) !== 0
+                    || !$inGroup($item['toString'] ?? '')
+                    || $inGroup($item['fromString'] ?? '')
                 ) {
                     continue;
                 }
 
                 $timestamp = strtotime((string) ($history['created'] ?? ''));
                 if ($timestamp !== false) {
-                    $lastChangedAt = new DateTimeImmutable('@' . $timestamp);
+                    $enteredAt = new DateTimeImmutable('@' . $timestamp);
                 }
             }
         }
 
-        return $lastChangedAt;
+        return $enteredAt;
     }
 
     /** Ссылка на задачу в веб-интерфейсе Jira (base_url из конфига + /browse/КЛЮЧ) */

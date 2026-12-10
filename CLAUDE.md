@@ -212,8 +212,8 @@ Dockerfile, docker-compose.yml — контейнерный запуск, вес
   дольше порога **рабочих** часов в статусе» живёт в нём, а не в `api/dashboard.php` (там же и
   отсчёт порога с пропуском нерабочих дней — `staleCutoff()`), и опциональность Jira
   инкапсулирована в том же фабричном методе `createFromConfig()`. Оба текущих показателя
-  («зависшие PR» и «Blocked») считаются одним приватным `stuckInStatus($now, $status, $hours)` —
-  отличаются только статусом и порогом, дублировать расчёт не нужно; таймзона пользователя Jira
+  («зависшие PR» и «Blocked») считаются одним приватным `stuckInStatus($now, $statuses, $hours)` —
+  отличаются только списком статусов и порогом, дублировать расчёт не нужно; таймзона пользователя Jira
   читается один раз в `metrics()` и передаётся внутрь, иначе каждый показатель дёргал бы
   `/myself` за одним и тем же значением.
   **Новый числовой показатель — это строка в `DashboardService::metrics()`** (свой метод-расчёт
@@ -1039,8 +1039,9 @@ activity-индикатор должен быть маленьким и неза
 Read-only (`DashboardService::metrics()`): считает числовые показатели дашборда на экране ввода
 ссылки. Сейчас их три: два про «задачи на мне, висящие в статусе дольше порога рабочих часов»
 (оба считаются одним приватным `stuckInStatus()`) и один про ревью (`awaitingMyReview()`):
-- `stale_pull_requests` — статус `[atlassian].pull_request_status` (**первый** из списка:
-  JQL и changelog ищут конкретное название статуса, а не любое из), порог
+- `stale_pull_requests` — **все** статусы `[atlassian].pull_request_status` как одна стадия
+  (Pull request → Code Review): задача считается зависшей, если вошла в эту группу из статуса
+  вне её раньше порога, — переход внутри группы ожидание не обнуляет. Порог
   `[dashboard].stale_pull_request_hours` (по умолчанию 24 ч);
 - `stale_blocked` — статус `[atlassian].blocked_status` (по умолчанию `Blocked`), порог
   `[dashboard].stale_blocked_hours` (по умолчанию 24 ч);
@@ -1060,8 +1061,10 @@ Read-only (`DashboardService::metrics()`): считает числовые по�
 показатель дёргал бы `/myself` за тем же значением. Сам JQL (`status CHANGED TO ... BEFORE ...`) проверяет лишь
 факт когда-либо случившегося перехода до даты-порога, поэтому нашедшихся кандидатов
 `JiraClient::fetchIssuesStuckInStatus()` дополнительно фильтрует по changelog
-(`lastTransitionToStatus()`): задача, успевшая выйти из статуса и вернуться в него уже после
-даты-порога, в показатель не попадает — учитывается именно последний переход, а не любой.
+(`lastEntryIntoStatuses()` — последний переход в статус группы из статуса вне её): задача,
+успевшая выйти из группы и вернуться в неё уже после даты-порога, в показатель не попадает —
+учитывается именно последний вход, а не любой. В ответе у этих показателей вместо `status` —
+список `statuses` (подпись на фронте — `stuckStatusesText()`), у `code_review` — по-прежнему `status`.
 Дозапрос идёт только по уже отфильтрованным JQL кандидатам (их единицы), а не по всем задачам
 пользователя. 422 — интеграция с Jira не настроена; 502 — ошибка Jira.
 
@@ -1075,10 +1078,10 @@ Read-only (`DashboardService::metrics()`): считает числовые по�
 контейнер живёт в UTC и давал бы сдвиг. `Config::nonWorkingWeekdays()` не отдаёт все семь дней
 разом (иначе отсчёт порога не сошёлся бы никогда).
 
-Ответ: `{ "stale_pull_requests": { "count": 3, "hours": 24, "status": "Pull request",
+Ответ: `{ "stale_pull_requests": { "count": 3, "hours": 24, "statuses": ["Pull request", "Code Review"],
 "non_working_weekdays": [6, 7],
 "tasks": [{ "task_id": "PROJ-123", "title": "…", "status": "Pull request", "link": "https://…" }] },
-"stale_blocked": { "count": 1, "hours": 24, "status": "Blocked", "non_working_weekdays": [6, 7],
+"stale_blocked": { "count": 1, "hours": 24, "statuses": ["Blocked"], "non_working_weekdays": [6, 7],
 "tasks": [...] } }` — у всех показателей форма ответа одинаковая, поэтому фронт рисует их одним
 кодом (см. `DASHBOARD_METRICS` во Frontend ниже).
 

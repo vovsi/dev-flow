@@ -129,13 +129,14 @@ final class JiraSyncService
     }
 
     /**
-     * Задачи, попавшие в статус раньше $changedBefore и до сих пор в нём (метрика дашборда).
+     * Задачи, вошедшие в группу статусов раньше $changedBefore и до сих пор в ней (метрика дашборда).
      *
+     * @param list<string> $statusNames
      * @return list<array{task_id: string, title: string, status: string, link: string}>
      */
-    public function getIssuesStuckInStatus(string $statusName, DateTimeImmutable $changedBefore): array
+    public function getIssuesStuckInStatus(array $statusNames, DateTimeImmutable $changedBefore): array
     {
-        return $this->client->fetchIssuesStuckInStatus($statusName, $changedBefore);
+        return $this->client->fetchIssuesStuckInStatus($statusNames, $changedBefore);
     }
 
     /** @return list<array{task_id: string, title: string, status: string, link: string}> */

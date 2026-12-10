@@ -174,7 +174,7 @@ longer than its threshold from `[dashboard]`; the third counts tasks waiting for
 
 | Tile | Counts tasks in |
 |---|---|
-| "Зависшие PR > 24 ч" *(stuck PRs)*, blue | the Pull request status (`pull_request_status`) |
+| "Зависшие PR > 24 ч" *(stuck PRs)*, blue | any of the `pull_request_status` statuses (e.g. Pull request and Code Review), treated as one stage: moving between them does not reset the clock |
 | "Blocked > 24 ч", orange | the Blocked status (`blocked_status`) |
 | "Code Review", green | the Code Review status (`code_review_status`) where you are set in the "Code Reviewer" field (`code_reviewer_field`), no time threshold. Shown only when `code_reviewer_field` is set. Each task in its list has a "/task-code-review" button that copies `/review-jira-task <task link>` for the Claude Code skill, a "/task-code-review-msg" button that copies `/task-code-review-msg <task link>` (the skill that drafts the "review passed, please merge" Slack message), a "Заметка для себя…" (note to self) field — a private note per task, saved to the local database as you type — and an alarm-clock icon "Отложить" (snooze) that hides the task from the tile and the list for `[dashboard].code_review_snooze_hours` hours (3 by default); snoozed tasks are still reachable via the grey "Отложенные (N)" (snoozed) label under the list, which expands them (dimmed) below the list and collapses them back |
 
@@ -341,9 +341,9 @@ doing_status = "Doing, В работе"
 pull_request_status = "Pull request, Code Review"
 ```
 
-The first name that actually exists among the task's transitions is the one used. Only the
-first name of `pull_request_status` is used by the "Зависшие PR" dashboard tile (the metric is
-counted for one status name).
+The first name that actually exists among the task's transitions is the one used. The
+"Зависшие PR" dashboard tile counts **all** names of `pull_request_status` as one stage: a task
+moved from Pull request to Code Review keeps waiting since it first entered the stage.
 
 `doing_status` is also matched against the task's **current** status: while the task already
 sits in one of those statuses — or in any status outside Jira's "To Do" category — the
@@ -612,7 +612,7 @@ show ("Зависшие PR > 24 ч", "Blocked > 24 ч"), so changing them here c
 
 The status names themselves come from `[atlassian]` — `pull_request_status` and `blocked_status`
 (see [1. Jira](#1-jira--atlassian)); they must match the status names in your Jira exactly. If
-`pull_request_status` lists several names, this tile counts only the first one.
+`pull_request_status` lists several names, the tile counts tasks in any of them.
 
 ---
 

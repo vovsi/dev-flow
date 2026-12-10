@@ -16,15 +16,17 @@ use DateTimeImmutable;
 final class DashboardService
 {
     /**
-     * @param int       $stalePullRequestHours Сколько часов в статусе Pull request считаем
-     *                                         нормой — дольше задача «зависла»
-     * @param int       $staleBlockedHours     То же для статуса Blocked
-     * @param list<int> $nonWorkingWeekdays    Дни недели (ISO-8601: 1 = Пн … 7 = Вс), которые
-     *                                         не идут в счёт часов «зависания»
+     * @param list<string> $pullRequestStatuses   Статусы стадии PR (Pull request, Code Review…):
+     *                                            «зависание» считается по всей группе
+     * @param int          $stalePullRequestHours Сколько часов в стадии PR считаем
+     *                                            нормой — дольше задача «зависла»
+     * @param int          $staleBlockedHours     То же для статуса Blocked
+     * @param list<int>    $nonWorkingWeekdays    Дни недели (ISO-8601: 1 = Пн … 7 = Вс), которые
+     *                                            не идут в счёт часов «зависания»
      */
     public function __construct(
         private readonly JiraSyncService $jiraSync,
-        private readonly string $pullRequestStatus,
+        private readonly array $pullRequestStatuses,
         private readonly string $blockedStatus,
         private readonly int $stalePullRequestHours = Config::STALE_PULL_REQUEST_HOURS_DEFAULT,
         private readonly int $staleBlockedHours = Config::STALE_BLOCKED_HOURS_DEFAULT,
@@ -50,9 +52,7 @@ final class DashboardService
 
         return new self(
             $jiraSync,
-            // Показатель считается по одному статусу (JQL и changelog ищут конкретное название),
-            // поэтому из списка [atlassian].pull_request_status берётся основной — первый
-            Config::atlassianPullRequestStatuses()[0],
+            Config::atlassianPullRequestStatuses(),
             Config::atlassianBlockedStatus(),
             Config::stalePullRequestHours(),
             Config::staleBlockedHours(),
@@ -66,7 +66,7 @@ final class DashboardService
     }
 
     /**
-     * @return array<string, array{count: int, hours?: int, status: string, non_working_weekdays?: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}>
+     * @return array<string, array{count: int, hours?: int, status?: string, statuses?: list<string>, non_working_weekdays?: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}>
      */
     public function metrics(): array
     {
@@ -76,12 +76,12 @@ final class DashboardService
         $now = new DateTimeImmutable('now', $this->jiraSync->getUserTimeZone());
 
         $metrics = [
-            'stale_pull_requests' => $this->stuckInStatus($now, $this->pullRequestStatus, $this->stalePullRequestHours),
+            'stale_pull_requests' => $this->stuckInStatus($now, $this->pullRequestStatuses, $this->stalePullRequestHours),
         ];
 
         // Выключен в [dashboard].show_blocked — показателя нет в ответе, фронт прячет его плитку
         if ($this->showBlocked) {
-            $metrics['stale_blocked'] = $this->stuckInStatus($now, $this->blockedStatus, $this->staleBlockedHours);
+            $metrics['stale_blocked'] = $this->stuckInStatus($now, [$this->blockedStatus], $this->staleBlockedHours);
         }
 
         // Поле Code Reviewer не задано — показателя нет в ответе вовсе, фронт прячет его плитку
@@ -123,19 +123,21 @@ final class DashboardService
     }
 
     /**
-     * Общий расчёт показателя «задачи на мне, висящие в статусе дольше порога рабочих часов» —
-     * оба текущих показателя отличаются только статусом и порогом, поэтому счёт один.
+     * Общий расчёт показателя «задачи на мне, висящие в группе статусов дольше порога рабочих
+     * часов» — оба текущих показателя отличаются только статусами и порогом, поэтому счёт один.
+     * Переходы внутри группы ожидание не обнуляют (см. JiraClient::fetchIssuesStuckInStatus()).
      *
-     * @return array{count: int, hours: int, status: string, non_working_weekdays: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}
+     * @param list<string> $statuses
+     * @return array{count: int, hours: int, statuses: list<string>, non_working_weekdays: list<int>, tasks: list<array{task_id: string, title: string, status: string, link: string}>}
      */
-    private function stuckInStatus(DateTimeImmutable $now, string $status, int $hours): array
+    private function stuckInStatus(DateTimeImmutable $now, array $statuses, int $hours): array
     {
-        $tasks = $this->jiraSync->getIssuesStuckInStatus($status, $this->staleCutoff($now, $hours));
+        $tasks = $this->jiraSync->getIssuesStuckInStatus($statuses, $this->staleCutoff($now, $hours));
 
         return [
             'count' => count($tasks),
             'hours' => $hours,
-            'status' => $status,
+            'statuses' => $statuses,
             'non_working_weekdays' => $this->nonWorkingWeekdays,
             'tasks' => $tasks,
         ];
